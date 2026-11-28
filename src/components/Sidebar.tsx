@@ -1,4 +1,5 @@
 import type { CameraPreset } from '../config';
+import { GeologyLegend } from './GeologyLegend';
 
 export interface SidebarProps {
   title: string;
@@ -7,6 +8,10 @@ export interface SidebarProps {
   onToggle: () => void;
   terrainExaggeration: number;
   onTerrainExaggerationChange: (value: number) => void;
+  aoEnabled: boolean;
+  onAoToggle: (enabled: boolean) => void;
+  aoOpacity: number;
+  onAoOpacityChange: (value: number) => void;
   sunAzimuth: number;
   onSunAzimuthChange: (value: number) => void;
   sunAltitude: number;
@@ -15,6 +20,7 @@ export interface SidebarProps {
   onGeologyToggle: (enabled: boolean) => void;
   geologyOpacity: number;
   onGeologyOpacityChange: (value: number) => void;
+  activeGeologyAge?: string | null;
   drawProfileMode: boolean;
   profileStepCount: number;
   onToggleDrawProfile: () => void;
@@ -40,6 +46,10 @@ export function Sidebar({
   onToggle,
   terrainExaggeration,
   onTerrainExaggerationChange,
+  aoEnabled,
+  onAoToggle,
+  aoOpacity,
+  onAoOpacityChange,
   sunAzimuth,
   onSunAzimuthChange,
   sunAltitude,
@@ -48,6 +58,7 @@ export function Sidebar({
   onGeologyToggle,
   geologyOpacity,
   onGeologyOpacityChange,
+  activeGeologyAge,
   drawProfileMode,
   profileStepCount,
   onToggleDrawProfile,
@@ -173,6 +184,42 @@ export function Sidebar({
               <span>2.5× Dramatic</span>
             </div>
           </div>
+
+          <div className="ao-card">
+            <label className="toggle-row toggle-row--compact" htmlFor="ao-toggle">
+              <span className="toggle-row__meta">
+                <span className="toggle-row__title">Studio Ambient Occlusion</span>
+                <span className="toggle-row__desc">Sky-View cavity shading in cirques &amp; valleys</span>
+              </span>
+              <input
+                id="ao-toggle"
+                type="checkbox"
+                className="toggle-checkbox"
+                checked={aoEnabled}
+                onChange={(e) => onAoToggle(e.target.checked)}
+              />
+            </label>
+
+            <div className={`control-group ${!aoEnabled ? 'control-group--disabled' : ''}`}>
+              <div className="control-label-row">
+                <label htmlFor="ao-opacity-slider" className="control-label">
+                  Cavity Depth
+                </label>
+                <span className="control-value">{Math.round(aoOpacity * 100)}%</span>
+              </div>
+              <input
+                id="ao-opacity-slider"
+                type="range"
+                className="range-slider"
+                min={0.15}
+                max={1.0}
+                step={0.05}
+                disabled={!aoEnabled}
+                value={aoOpacity}
+                onChange={(e) => onAoOpacityChange(Number.parseFloat(e.target.value))}
+              />
+            </div>
+          </div>
         </section>
 
         {/* Sun Illumination */}
@@ -293,6 +340,8 @@ export function Sidebar({
                 onChange={(e) => onGeologyOpacityChange(Number.parseFloat(e.target.value))}
               />
             </div>
+
+            {geologyEnabled ? <GeologyLegend activeAgeText={activeGeologyAge} /> : null}
           </div>
         </section>
 

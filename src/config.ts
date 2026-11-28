@@ -27,10 +27,13 @@ export interface AppConfig {
   demBounds: [number, number, number, number];
   assets: {
     terrainPmtiles: string;
+    aoPmtiles: string;
     macrostratTiles: string;
   };
   defaults: {
     terrainExaggeration: number;
+    aoEnabled: boolean;
+    aoOpacity: number;
     sunAzimuth: number;
     sunAltitude: number;
     geologyEnabled: boolean;
@@ -38,6 +41,7 @@ export interface AppConfig {
   };
   map: {
     initialViewport: ViewportConfig;
+    maxBounds: [[number, number], [number, number]];
     hoverDebounceMs: number;
   };
   cameraPresets: CameraPreset[];
@@ -71,7 +75,7 @@ function getOriginFallbackBase(): string {
 /**
  * Resolves a processed asset filename hosted in Cloudflare R2 under:
  * `<VITE_R2_BASE_URL>/<VITE_PROJECT_SLUG>/<filename>`
- * Falls back cleanly to `<origin>/dist-data/<filename>` when VITE_R2_BASE_URL is unset in local dev.
+ * Falls back cleanly to `<origin>/dist-data/<filename>` when VITE_R2_BASE_URL is unset.
  */
 export function buildAssetUrl(filename: string): string {
   const cleanName = filename.replace(/^\/+/, '');
@@ -88,12 +92,91 @@ export function buildPmtilesUrl(filename: string): string {
   return `pmtiles://${buildAssetUrl(filename)}`;
 }
 
+/**
+ * In local dev preview, stream newly baked local AO tiles before R2 sync;
+ * in production builds, stream directly from Cloudflare R2.
+ */
+function resolveAoPmtilesUrl(): string {
+  if (import.meta.env.DEV) {
+    return `pmtiles://${getOriginFallbackBase()}/rockies_ao.pmtiles`;
+  }
+  return buildPmtilesUrl('rockies_ao.pmtiles');
+}
+
 export const DEM_SOURCE_ID = 'rockies-dem';
+export const AO_SOURCE_ID = 'rockies-ao';
+export const AO_LAYER_ID = 'rockies-ao-layer';
+export const HILLSHADE_AMBIENT_LAYER_ID = 'rockies-hillshade-ambient';
 export const HILLSHADE_LAYER_ID = 'rockies-hillshade';
 export const GEOLOGY_SOURCE_ID = 'macrostrat-geology';
 export const GEOLOGY_LAYER_ID = 'macrostrat-geology-layer';
+export const EXTENT_MASK_SOURCE_ID = 'study-extent-mask';
+export const EXTENT_MASK_LAYER_ID = 'outside-extent-mask';
+export const EXTENT_BORDER_LAYER_ID = 'study-area-border';
 
 export const MACROSTRAT_TILE_URL = 'https://tiles.macrostrat.org/carto/{z}/{x}/{y}.png';
+
+export const PROJECT_BBOX: [number, number, number, number] = [-116.65, 50.6, -114.85, 51.65];
+
+export function isWithinProjectBbox(lngLat: [number, number]): boolean {
+  const [lng, lat] = lngLat;
+  const [west, south, east, north] = PROJECT_BBOX;
+  return lng >= west && lng <= east && lat >= south && lat <= north;
+}
+
+/**
+ * Builds a world-covering inverted mask polygon with a cutout for `bbox`,
+ * plus a crisp boundary LineString framing the study area.
+ */
+export function createExtentMaskGeoJson(
+  bbox: [number, number, number, number],
+): GeoJSON.FeatureCollection {
+  const [west, south, east, north] = bbox;
+  return {
+    type: 'FeatureCollection',
+    features: [
+      {
+        type: 'Feature',
+        properties: { role: 'mask' },
+        geometry: {
+          type: 'Polygon',
+          coordinates: [
+            // Outer world ring (counter-clockwise)
+            [
+              [-180, -85],
+              [180, -85],
+              [180, 85],
+              [-180, 85],
+              [-180, -85],
+            ],
+            // Inner study-area cutout hole (clockwise)
+            [
+              [west, south],
+              [west, north],
+              [east, north],
+              [east, south],
+              [west, south],
+            ],
+          ],
+        },
+      },
+      {
+        type: 'Feature',
+        properties: { role: 'border' },
+        geometry: {
+          type: 'LineString',
+          coordinates: [
+            [west, south],
+            [east, south],
+            [east, north],
+            [west, north],
+            [west, south],
+          ],
+        },
+      },
+    ],
+  };
+}
 
 export const CAMERA_PRESETS: CameraPreset[] = [
   {
@@ -127,7 +210,7 @@ export const CAMERA_PRESETS: CameraPreset[] = [
     id: 'kananaskis-lakes',
     label: 'Kananaskis Lakes',
     subtitle: '3,190 m · Opal & Elk Ranges',
-    center: [-115.15, 50.64],
+    center: [-115.15, 50.68],
     zoom: 11.3,
     pitch: 60,
     bearing: -45,
@@ -136,7 +219,11 @@ export const CAMERA_PRESETS: CameraPreset[] = [
 
 export function createRockiesMapStyle(options: {
   terrainPmtilesUrl: string;
+  aoPmtilesUrl: string;
+  projectBbox: [number, number, number, number];
   demBounds: [number, number, number, number];
+  aoEnabled: boolean;
+  aoOpacity: number;
   sunAzimuth: number;
   sunAltitude: number;
   geologyEnabled: boolean;
@@ -145,7 +232,11 @@ export function createRockiesMapStyle(options: {
 }): StyleSpecification {
   const {
     terrainPmtilesUrl,
+    aoPmtilesUrl,
+    projectBbox,
     demBounds,
+    aoEnabled,
+    aoOpacity,
     sunAzimuth,
     sunAltitude,
     geologyEnabled,
@@ -163,6 +254,7 @@ export function createRockiesMapStyle(options: {
         ],
         tileSize: 256,
         maxzoom: 16,
+        bounds: projectBbox,
         attribution: 'Esri, HERE, Garmin, &copy; OpenStreetMap contributors',
       },
       [GEOLOGY_SOURCE_ID]: {
@@ -170,7 +262,9 @@ export function createRockiesMapStyle(options: {
         tiles: [MACROSTRAT_TILE_URL],
         tileSize: 256,
         maxzoom: 16,
-        attribution: '&copy; <a href="https://macrostrat.org" target="_blank" rel="noreferrer">Macrostrat</a>',
+        bounds: projectBbox,
+        attribution:
+          '&copy; <a href="https://macrostrat.org" target="_blank" rel="noreferrer">Macrostrat</a>',
       },
       [DEM_SOURCE_ID]: {
         type: 'raster-dem',
@@ -182,6 +276,14 @@ export function createRockiesMapStyle(options: {
         bounds: demBounds,
         attribution: 'NRCan CanElevation (MRDEM-30)',
       },
+      [AO_SOURCE_ID]: {
+        type: 'raster',
+        url: aoPmtilesUrl,
+        tileSize: 256,
+        minzoom: 7,
+        maxzoom: 12,
+        bounds: demBounds,
+      },
       'esri-dark-labels': {
         type: 'raster',
         tiles: [
@@ -189,6 +291,11 @@ export function createRockiesMapStyle(options: {
         ],
         tileSize: 256,
         maxzoom: 16,
+        bounds: projectBbox,
+      },
+      [EXTENT_MASK_SOURCE_ID]: {
+        type: 'geojson',
+        data: createExtentMaskGeoJson(projectBbox),
       },
     },
     layers: [
@@ -196,7 +303,7 @@ export function createRockiesMapStyle(options: {
         id: 'background',
         type: 'background',
         paint: {
-          'background-color': '#090d16',
+          'background-color': '#070b13',
         },
       },
       {
@@ -204,35 +311,38 @@ export function createRockiesMapStyle(options: {
         type: 'raster',
         source: 'esri-dark-base',
         paint: {
-          'raster-opacity': 0.95,
-          'raster-contrast': 0.1,
-          'raster-brightness-max': 0.85,
+          'raster-opacity': 0.9,
+          'raster-contrast': 0.08,
+          'raster-brightness-max': 0.72,
         },
       },
       {
+        // Imhof-inspired dark studio alpine hypsometric palette
         id: 'rockies-hypsometric-tint',
         type: 'color-relief',
         source: DEM_SOURCE_ID,
         paint: {
-          'color-relief-opacity': 0.55,
+          'color-relief-opacity': 0.7,
           'color-relief-color': [
             'interpolate',
             ['linear'],
             ['elevation'],
             780,
-            '#0b1523',
-            1380,
-            '#122336',
-            1900,
-            '#1d354c',
-            2400,
-            '#334e68',
+            '#0b191d',
+            1350,
+            '#13272c',
+            1780,
+            '#1d353e',
+            2150,
+            '#334a59',
+            2500,
+            '#5b6a78',
             2850,
-            '#5b7087',
-            3250,
-            '#9fb0c2',
+            '#8d9ba8',
+            3180,
+            '#cbd5e1',
             3550,
-            '#e2e8f0',
+            '#f8fafc',
           ],
         },
       },
@@ -245,20 +355,47 @@ export function createRockiesMapStyle(options: {
         },
         paint: {
           'raster-opacity': geologyOpacity,
-          'raster-saturation': 0.12,
+          'raster-saturation': 0.14,
         },
       },
       {
+        // Tier 2 pre-baked Sky-View Factor / Ambient Occlusion cavity veil
+        id: AO_LAYER_ID,
+        type: 'raster',
+        source: AO_SOURCE_ID,
+        layout: {
+          visibility: aoEnabled ? 'visible' : 'none',
+        },
+        paint: {
+          'raster-opacity': aoOpacity,
+          'raster-resampling': 'linear',
+        },
+      },
+      {
+        // Soft isotropic micro-ridge sculpting pass
+        id: HILLSHADE_AMBIENT_LAYER_ID,
+        type: 'hillshade',
+        source: DEM_SOURCE_ID,
+        paint: {
+          'hillshade-method': 'igor',
+          'hillshade-exaggeration': 0.36,
+          'hillshade-shadow-color': '#040916',
+          'hillshade-highlight-color': '#e2e8f0',
+        },
+      },
+      {
+        // Warm-key / cool-fill directional studio sun illumination
         id: HILLSHADE_LAYER_ID,
         type: 'hillshade',
         source: DEM_SOURCE_ID,
         paint: {
+          'hillshade-method': 'standard',
           'hillshade-illumination-anchor': 'map',
           'hillshade-illumination-direction': sunAzimuth,
           'hillshade-illumination-altitude': sunAltitude,
-          'hillshade-exaggeration': 0.72,
-          'hillshade-shadow-color': '#03060d',
-          'hillshade-highlight-color': '#f1f5f9',
+          'hillshade-exaggeration': 0.68,
+          'hillshade-shadow-color': '#060e20',
+          'hillshade-highlight-color': '#fff1d6',
           'hillshade-accent-color': '#38bdf8',
         },
       },
@@ -267,7 +404,29 @@ export function createRockiesMapStyle(options: {
         type: 'raster',
         source: 'esri-dark-labels',
         paint: {
-          'raster-opacity': 0.88,
+          'raster-opacity': 0.85,
+        },
+      },
+      {
+        // Strict dark exterior mask hiding all features outside Banff & Kananaskis bbox
+        id: EXTENT_MASK_LAYER_ID,
+        type: 'fill',
+        source: EXTENT_MASK_SOURCE_ID,
+        filter: ['==', ['get', 'role'], 'mask'],
+        paint: {
+          'fill-color': '#070b13',
+          'fill-opacity': 1,
+        },
+      },
+      {
+        id: EXTENT_BORDER_LAYER_ID,
+        type: 'line',
+        source: EXTENT_MASK_SOURCE_ID,
+        filter: ['==', ['get', 'role'], 'border'],
+        paint: {
+          'line-color': '#38bdf8',
+          'line-width': 1.5,
+          'line-opacity': 0.45,
         },
       },
     ],
@@ -276,17 +435,17 @@ export function createRockiesMapStyle(options: {
       exaggeration: terrainExaggeration,
     },
     sky: {
-      'sky-color': '#060a14',
-      'horizon-color': '#1e293b',
-      'fog-color': '#0b1120',
-      'sky-horizon-blend': 0.45,
-      'horizon-fog-blend': 0.58,
-      'fog-ground-blend': 0.32,
+      'sky-color': '#050912',
+      'horizon-color': '#1a2942',
+      'fog-color': '#08101e',
+      'sky-horizon-blend': 0.5,
+      'horizon-fog-blend': 0.65,
+      'fog-ground-blend': 0.38,
     },
     light: {
       anchor: 'map',
-      color: '#f8fafc',
-      intensity: 0.45,
+      color: '#fff4e0',
+      intensity: 0.48,
       position: [1.5, sunAzimuth, Math.max(5, 90 - sunAltitude)],
     },
   };
@@ -298,14 +457,17 @@ export const config: AppConfig = {
   r2BaseUrl,
   usingLocalFallback: !r2BaseUrl,
   projectSlug,
-  projectBbox: [-116.65, 50.6, -114.85, 51.65],
+  projectBbox: PROJECT_BBOX,
   demBounds: [-116.71875, 50.513427, -114.609375, 51.835777],
   assets: {
     terrainPmtiles: buildPmtilesUrl('rockies_terrain.pmtiles'),
+    aoPmtiles: resolveAoPmtilesUrl(),
     macrostratTiles: MACROSTRAT_TILE_URL,
   },
   defaults: {
     terrainExaggeration: 1.35,
+    aoEnabled: true,
+    aoOpacity: 0.72,
     sunAzimuth: 315,
     sunAltitude: 38,
     geologyEnabled: false,
@@ -318,6 +480,11 @@ export const config: AppConfig = {
       pitch: 60,
       bearing: -30,
     },
+    // Tight drag bounds around Banff & Kananaskis with slight 3D tilt margin
+    maxBounds: [
+      [PROJECT_BBOX[0] - 0.04, PROJECT_BBOX[1] - 0.04],
+      [PROJECT_BBOX[2] + 0.04, PROJECT_BBOX[3] + 0.04],
+    ],
     hoverDebounceMs: 40,
   },
   cameraPresets: CAMERA_PRESETS,

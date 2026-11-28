@@ -24,6 +24,8 @@ export function App() {
   const [terrainExaggeration, setTerrainExaggeration] = useState(
     config.defaults.terrainExaggeration,
   );
+  const [aoEnabled, setAoEnabled] = useState(config.defaults.aoEnabled);
+  const [aoOpacity, setAoOpacity] = useState(config.defaults.aoOpacity);
   const [sunAzimuth, setSunAzimuth] = useState(config.defaults.sunAzimuth);
   const [sunAltitude, setSunAltitude] = useState(config.defaults.sunAltitude);
   const [geologyEnabled, setGeologyEnabled] = useState(config.defaults.geologyEnabled);
@@ -236,6 +238,10 @@ export function App() {
         onToggle={() => setSidebarOpen((open) => !open)}
         terrainExaggeration={terrainExaggeration}
         onTerrainExaggerationChange={setTerrainExaggeration}
+        aoEnabled={aoEnabled}
+        onAoToggle={setAoEnabled}
+        aoOpacity={aoOpacity}
+        onAoOpacityChange={setAoOpacity}
         sunAzimuth={sunAzimuth}
         onSunAzimuthChange={setSunAzimuth}
         sunAltitude={sunAltitude}
@@ -244,6 +250,11 @@ export function App() {
         onGeologyToggle={setGeologyEnabled}
         geologyOpacity={geologyOpacity}
         onGeologyOpacityChange={setGeologyOpacity}
+        activeGeologyAge={
+          inspection?.geology
+            ? `${inspection.geology.ageInterval} ${inspection.geology.unitName}`
+            : null
+        }
         drawProfileMode={drawProfileMode}
         profileStepCount={profilePoints.length}
         onToggleDrawProfile={handleToggleDrawProfile}
@@ -259,6 +270,8 @@ export function App() {
       <main className="map-stage">
         <MapCanvas
           terrainExaggeration={terrainExaggeration}
+          aoEnabled={aoEnabled}
+          aoOpacity={aoOpacity}
           sunAzimuth={sunAzimuth}
           sunAltitude={sunAltitude}
           geologyEnabled={geologyEnabled}

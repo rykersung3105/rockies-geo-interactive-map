@@ -61,6 +61,24 @@ to-terrarium input output='' min_zoom='' max_zoom='' base_val='-32768' interval=
         Remove-Item -Force -ErrorAction SilentlyContinue $tmpRgb, $tmpMb \
     }
 
+# Package an RGBA Ambient Occlusion / shaded-relief GeoTIFF into a lightweight WebP PMTiles archive
+to-ao-pmtiles input output='' quality='82':
+    $ErrorActionPreference = 'Stop'; \
+    New-Item -ItemType Directory -Force -Path '{{dist_dir}}' | Out-Null; \
+    $base = [System.IO.Path]::GetFileNameWithoutExtension('{{input}}'); \
+    $outPath = if ('{{output}}' -ne '') { '{{output}}' } else { Join-Path '{{dist_dir}}' "$base.pmtiles" }; \
+    $tmpMb = Join-Path ([System.IO.Path]::GetTempPath()) "$base-ao.mbtiles"; \
+    $wslIn = (wsl wslpath -a ('{{input}}' -replace '\\', '/')).Trim(); \
+    $wslMb = (wsl wslpath -a ($tmpMb -replace '\\', '/')).Trim(); \
+    $wslOut = (wsl wslpath -a ($outPath -replace '\\', '/')).Trim(); \
+    try { \
+        wsl gdal_translate -of MBTILES -co TILE_FORMAT=WEBP -co QUALITY={{quality}} "$wslIn" "$wslMb"; \
+        wsl gdaladdo -r average "$wslMb"; \
+        wsl pmtiles convert "$wslMb" "$wslOut" \
+    } finally { \
+        Remove-Item -Force -ErrorAction SilentlyContinue $tmpMb \
+    }
+
 # Reproject vector data to EPSG:4326 and tile to vector PMTiles via tippecanoe
 to-vector-pmtiles input output='' layer='' extra_args='':
     $ErrorActionPreference = 'Stop'; \

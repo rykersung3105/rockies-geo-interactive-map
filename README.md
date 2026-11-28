@@ -14,9 +14,9 @@ This project combines 30-meter orthometric digital terrain models from Natural R
 
 ### Key Capabilities
 
-- **3D WebGL Terrain & Hypsometric Relief:** Streams Terrarium-encoded RGB elevation tiles (`z7–z12`) directly from a single PMTiles archive on Cloudflare R2 via HTTP `206 Partial Content` range requests, paired with a MapLibre `color-relief` hypsometric elevation ramp (`778 m – 3,545 m` ASL) and Esri World Dark Gray cartography.
-- **Dynamic Sun Illumination & Vertical Exaggeration:** Real-time controls for vertical terrain exaggeration (`0.5×` to `2.5×`), solar azimuth (`0°–360°` compass orientation), and solar altitude (`5°–85°`) driving both directional `hillshade` shaders and 3D scene lighting.
-- **Cordilleran Bedrock Geology Overlay:** Toggleable Macrostrat Carto raster overlay with adjustable opacity (`10%–95%`) draping Paleozoic carbonate thrust sheets and Mesozoic foreland strata directly over the 3D relief.
+- **3D WebGL Terrain, Sky-View Ambient Occlusion & Hypsometric Relief:** Streams Terrarium-encoded RGB elevation tiles (`z7–z12`) and a pre-baked multi-scale Sky-View Factor Ambient Occlusion WebP archive (`rockies_ao.pmtiles`) directly from Cloudflare R2 via HTTP `206 Partial Content` range requests, paired with an Imhof-inspired alpine `color-relief` ramp (`778 m – 3,545 m` ASL), dual-pass warm/cool hillshade lighting, and a dark-masked study-area frame with locked camera extent bounds.
+- **Dynamic Sun Illumination & Vertical Exaggeration:** Real-time controls for vertical terrain exaggeration (`0.5×` to `2.5×`), Studio Ambient Occlusion cavity depth, solar azimuth (`0°–360°` compass orientation), and solar altitude (`5°–85°`) driving both directional `hillshade` shaders and 3D scene lighting.
+- **Cordilleran Bedrock Geology Overlay & ICS Age Legend:** Toggleable Macrostrat Carto raster overlay with adjustable opacity (`10%–95%`) and an integrated **ICS Bedrock Age Key** in the sidebar explaining the NW–SE Rocky Mountain thrust sheets (with live row highlighting synced to clicked points).
 - **Click-to-Inspect Peak & Valley Diagnostics:** Clicking any ridge, summit, or valley floor queries:
   - True unexaggerated orthometric elevation (`m` and `ft ASL`) sampled directly from the loaded DEM mesh.
   - **Macrostrat v2 API** for bedrock unit name, geologic age/interval (`Ma`), lithology, and stratigraphic description.

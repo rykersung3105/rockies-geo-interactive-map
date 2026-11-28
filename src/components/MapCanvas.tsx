@@ -5,11 +5,13 @@ import maplibregl, {
   type MapMouseEvent,
 } from 'maplibre-gl';
 import {
+  AO_LAYER_ID,
   config,
   createRockiesMapStyle,
   DEM_SOURCE_ID,
   GEOLOGY_LAYER_ID,
   HILLSHADE_LAYER_ID,
+  isWithinProjectBbox,
 } from '../config';
 import { getTrueTerrainElevation } from '../lib/elevationProfile';
 import { debounce } from '../utils/debounce';
@@ -21,6 +23,8 @@ export interface HoverPayload {
 
 export interface MapCanvasProps {
   terrainExaggeration: number;
+  aoEnabled: boolean;
+  aoOpacity: number;
   sunAzimuth: number;
   sunAltitude: number;
   geologyEnabled: boolean;
@@ -168,6 +172,8 @@ function addOverlayLayers(map: MapLibreMap): void {
 
 export function MapCanvas({
   terrainExaggeration,
+  aoEnabled,
+  aoOpacity,
   sunAzimuth,
   sunAltitude,
   geologyEnabled,
@@ -204,7 +210,11 @@ export function MapCanvas({
       import.meta.env.VITE_BASEMAP_STYLE_URL ||
       createRockiesMapStyle({
         terrainPmtilesUrl: config.assets.terrainPmtiles,
+        aoPmtilesUrl: config.assets.aoPmtiles,
+        projectBbox: config.projectBbox,
         demBounds: config.demBounds,
+        aoEnabled,
+        aoOpacity,
         sunAzimuth,
         sunAltitude,
         geologyEnabled,
@@ -212,7 +222,7 @@ export function MapCanvas({
         terrainExaggeration,
       });
 
-    const { initialViewport } = config.map;
+    const { initialViewport, maxBounds } = config.map;
     const map = new maplibregl.Map({
       container,
       style: initialStyle,
@@ -220,8 +230,9 @@ export function MapCanvas({
       zoom: initialViewport.zoom,
       pitch: initialViewport.pitch,
       bearing: initialViewport.bearing,
-      maxPitch: 82,
-      minZoom: 7.2,
+      maxBounds,
+      maxPitch: 80,
+      minZoom: 9.0,
       maxZoom: 15.5,
     });
 
@@ -242,9 +253,14 @@ export function MapCanvas({
 
     const debouncedHover = debounce((event: MapMouseEvent) => {
       if (!mapRef.current) return;
+      const lngLat: [number, number] = [event.lngLat.lng, event.lngLat.lat];
+      if (!isWithinProjectBbox(lngLat)) {
+        onHoverRef.current?.(null);
+        return;
+      }
       const elev = getTrueTerrainElevation(mapRef.current, event.lngLat);
       onHoverRef.current?.({
-        lngLat: [event.lngLat.lng, event.lngLat.lat],
+        lngLat,
         elevationM: elev,
       });
     }, config.map.hoverDebounceMs);
@@ -260,6 +276,7 @@ export function MapCanvas({
 
     const handleClick = (event: MapMouseEvent) => {
       const lngLat: [number, number] = [event.lngLat.lng, event.lngLat.lat];
+      if (!isWithinProjectBbox(lngLat)) return;
       const elev = getTrueTerrainElevation(map, lngLat);
       onMapClickRef.current?.(lngLat, elev);
     };
@@ -298,6 +315,16 @@ export function MapCanvas({
       map.setTerrain({ source: DEM_SOURCE_ID, exaggeration: terrainExaggeration });
     }
   }, [terrainExaggeration]);
+
+  // Real-time Studio Ambient Occlusion (SVF) toggle & intensity
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !styleLoadedRef.current) return;
+    if (map.getLayer(AO_LAYER_ID)) {
+      map.setLayoutProperty(AO_LAYER_ID, 'visibility', aoEnabled ? 'visible' : 'none');
+      map.setPaintProperty(AO_LAYER_ID, 'raster-opacity', aoOpacity);
+    }
+  }, [aoEnabled, aoOpacity]);
 
   // Real-time Sun Azimuth & Altitude Hillshade + Light updates
   useEffect(() => {
