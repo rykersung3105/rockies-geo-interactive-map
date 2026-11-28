@@ -1,0 +1,43 @@
+# Dependencies & build output
+node_modules/
+dist/
+dist-ssr/
+*.local
+
+# Environment files
+.env
+.env.*
+!.env.example
+
+# Raw & processed GIS data (never commit geospatial binaries)
+*.shp
+*.shx
+*.dbf
+*.prj
+*.cpg
+*.sbn
+*.sbx
+*.shp.xml
+*.gpkg
+*.gpkg-shm
+*.gpkg-wal
+*.gdb
+*.gdb/
+*.tif
+*.tiff
+*.ovr
+*.aux.xml
+*.pmtiles
+*.mbtiles
+*.parquet
+*.geoparquet
+raw-data/
+dist-data/
+
+# Editor & OS artifacts
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
+*.log
