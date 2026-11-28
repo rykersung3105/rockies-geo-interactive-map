@@ -10,8 +10,15 @@ import {
   createRockiesMapStyle,
   DEM_SOURCE_ID,
   GEOLOGY_LAYER_ID,
+  HILLSHADE_AMBIENT_LAYER_ID,
   HILLSHADE_LAYER_ID,
+  HYPSOMETRIC_LAYER_ID,
   isWithinProjectBbox,
+  LANDMARK_PEAKS_LAYER_ID,
+  LANDMARK_TOWNS_DOT_LAYER_ID,
+  LANDMARK_TOWNS_LABEL_LAYER_ID,
+  LANDMARK_WATER_LABEL_LAYER_ID,
+  LANDMARKS_SOURCE_ID,
 } from '../config';
 import { getTrueTerrainElevation } from '../lib/elevationProfile';
 import { debounce } from '../utils/debounce';
@@ -21,10 +28,17 @@ export interface HoverPayload {
   elevationM: number | null;
 }
 
+export interface ClickedLandmark {
+  name: string;
+  category: 'town' | 'peak' | 'water';
+  elevationM?: number;
+}
+
 export interface MapCanvasProps {
   terrainExaggeration: number;
   aoEnabled: boolean;
   aoOpacity: number;
+  landmarksEnabled: boolean;
   sunAzimuth: number;
   sunAltitude: number;
   geologyEnabled: boolean;
@@ -35,7 +49,12 @@ export interface MapCanvasProps {
   profileHoverLngLat: [number, number] | null;
   onMapReady?: (map: MapLibreMap) => void;
   onHover?: (payload: HoverPayload | null) => void;
-  onMapClick?: (lngLat: [number, number], elevationM: number | null) => void;
+  onPitchModeChange?: (is3D: boolean) => void;
+  onMapClick?: (
+    lngLat: [number, number],
+    elevationM: number | null,
+    landmark?: ClickedLandmark | null,
+  ) => void;
 }
 
 const INSPECT_SOURCE_ID = 'inspect-point-source';
@@ -50,7 +69,62 @@ function emptyFeatureCollection(): GeoJSON.FeatureCollection {
   };
 }
 
-function addOverlayLayers(map: MapLibreMap): void {
+function registerPeakTriangleIcon(map: MapLibreMap): void {
+  if (map.hasImage('peak-triangle')) return;
+  const size = 28;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+
+  ctx.clearRect(0, 0, size, size);
+  ctx.beginPath();
+  ctx.moveTo(size / 2, 3);
+  ctx.lineTo(size - 3, size - 4);
+  ctx.lineTo(3, size - 4);
+  ctx.closePath();
+
+  ctx.fillStyle = '#fbbf24';
+  ctx.fill();
+  ctx.lineWidth = 2.6;
+  ctx.strokeStyle = '#070b13';
+  ctx.stroke();
+
+  const imageData = ctx.getImageData(0, 0, size, size);
+  map.addImage('peak-triangle', imageData, { pixelRatio: 2 });
+}
+
+function addOverlayLayers(map: MapLibreMap, landmarksEnabled: boolean): void {
+  registerPeakTriangleIcon(map);
+
+  if (!map.getLayer(LANDMARK_PEAKS_LAYER_ID) && map.getSource(LANDMARKS_SOURCE_ID)) {
+    map.addLayer({
+      id: LANDMARK_PEAKS_LAYER_ID,
+      type: 'symbol',
+      source: LANDMARKS_SOURCE_ID,
+      filter: ['==', ['get', 'category'], 'peak'],
+      layout: {
+        visibility: landmarksEnabled ? 'visible' : 'none',
+        'icon-image': 'peak-triangle',
+        'icon-size': ['interpolate', ['linear'], ['zoom'], 9, 0.8, 12.5, 1.05],
+        'icon-allow-overlap': false,
+        'text-field': ['get', 'label'],
+        'text-font': ['Noto Sans Bold'],
+        'text-size': ['interpolate', ['linear'], ['zoom'], 9, 10, 12.5, 12],
+        'text-anchor': 'bottom',
+        'text-offset': [0, -0.75],
+        'text-line-height': 1.15,
+        'symbol-sort-key': ['get', 'priority'],
+      },
+      paint: {
+        'text-color': '#fef3c7',
+        'text-halo-color': '#050912',
+        'text-halo-width': 2.2,
+      },
+    });
+  }
+
   if (!map.getSource(PROFILE_LINE_SOURCE_ID)) {
     map.addSource(PROFILE_LINE_SOURCE_ID, {
       type: 'geojson',
@@ -174,6 +248,7 @@ export function MapCanvas({
   terrainExaggeration,
   aoEnabled,
   aoOpacity,
+  landmarksEnabled,
   sunAzimuth,
   sunAltitude,
   geologyEnabled,
@@ -184,6 +259,7 @@ export function MapCanvas({
   profileHoverLngLat,
   onMapReady,
   onHover,
+  onPitchModeChange,
   onMapClick,
 }: MapCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -199,8 +275,14 @@ export function MapCanvas({
   const onMapClickRef = useRef(onMapClick);
   onMapClickRef.current = onMapClick;
 
+  const onPitchModeChangeRef = useRef(onPitchModeChange);
+  onPitchModeChangeRef.current = onPitchModeChange;
+
   const drawModeRef = useRef(drawProfileMode);
   drawModeRef.current = drawProfileMode;
+
+  const landmarksEnabledRef = useRef(landmarksEnabled);
+  landmarksEnabledRef.current = landmarksEnabled;
 
   useEffect(() => {
     const container = containerRef.current;
@@ -215,6 +297,7 @@ export function MapCanvas({
         demBounds: config.demBounds,
         aoEnabled,
         aoOpacity,
+        landmarksEnabled,
         sunAzimuth,
         sunAltitude,
         geologyEnabled,
@@ -230,6 +313,7 @@ export function MapCanvas({
       zoom: initialViewport.zoom,
       pitch: initialViewport.pitch,
       bearing: initialViewport.bearing,
+      hash: true,
       maxBounds,
       maxPitch: 80,
       minZoom: 9.0,
@@ -244,11 +328,22 @@ export function MapCanvas({
     );
     map.addControl(new maplibregl.ScaleControl({ maxWidth: 120, unit: 'metric' }), 'bottom-right');
 
+    const interactiveLandmarkLayers = [
+      LANDMARK_PEAKS_LAYER_ID,
+      LANDMARK_TOWNS_DOT_LAYER_ID,
+      LANDMARK_TOWNS_LABEL_LAYER_ID,
+    ];
+
     const handleLoad = () => {
       styleLoadedRef.current = true;
-      addOverlayLayers(map);
+      addOverlayLayers(map, landmarksEnabledRef.current);
       map.getCanvas().style.cursor = drawModeRef.current ? 'crosshair' : 'grab';
+      onPitchModeChangeRef.current?.(map.getPitch() >= 5);
       onMapReadyRef.current?.(map);
+    };
+
+    const handlePitchEnd = () => {
+      onPitchModeChangeRef.current?.(map.getPitch() >= 5);
     };
 
     const debouncedHover = debounce((event: MapMouseEvent) => {
@@ -258,6 +353,16 @@ export function MapCanvas({
         onHoverRef.current?.(null);
         return;
       }
+
+      if (!drawModeRef.current) {
+        const activeLayers = interactiveLandmarkLayers.filter((id) => Boolean(map.getLayer(id)));
+        const hit =
+          activeLayers.length > 0
+            ? map.queryRenderedFeatures(event.point, { layers: activeLayers })
+            : [];
+        map.getCanvas().style.cursor = hit.length > 0 ? 'pointer' : '';
+      }
+
       const elev = getTrueTerrainElevation(mapRef.current, event.lngLat);
       onHoverRef.current?.({
         lngLat,
@@ -271,17 +376,42 @@ export function MapCanvas({
 
     const handleMouseLeave = () => {
       debouncedHover.cancel();
+      if (!drawModeRef.current) {
+        map.getCanvas().style.cursor = '';
+      }
       onHoverRef.current?.(null);
     };
 
     const handleClick = (event: MapMouseEvent) => {
-      const lngLat: [number, number] = [event.lngLat.lng, event.lngLat.lat];
+      let lngLat: [number, number] = [event.lngLat.lng, event.lngLat.lat];
+      let landmark: ClickedLandmark | null = null;
+
+      if (!drawModeRef.current) {
+        const activeLayers = interactiveLandmarkLayers.filter((id) => Boolean(map.getLayer(id)));
+        const hits =
+          activeLayers.length > 0
+            ? map.queryRenderedFeatures(event.point, { layers: activeLayers })
+            : [];
+        const top = hits[0];
+        if (top && top.properties && top.geometry.type === 'Point') {
+          const coords = top.geometry.coordinates as [number, number];
+          lngLat = [coords[0], coords[1]];
+          const rawElev = Number(top.properties.elevationM);
+          landmark = {
+            name: String(top.properties.name ?? ''),
+            category: (top.properties.category as ClickedLandmark['category']) ?? 'peak',
+            elevationM: Number.isFinite(rawElev) ? rawElev : undefined,
+          };
+        }
+      }
+
       if (!isWithinProjectBbox(lngLat)) return;
-      const elev = getTrueTerrainElevation(map, lngLat);
-      onMapClickRef.current?.(lngLat, elev);
+      const elev = getTrueTerrainElevation(map, lngLat) ?? landmark?.elevationM ?? null;
+      onMapClickRef.current?.(lngLat, elev, landmark);
     };
 
     map.on('load', handleLoad);
+    map.on('pitchend', handlePitchEnd);
     map.on('mousemove', handleMouseMove);
     map.on('mouseout', handleMouseLeave);
     map.on('click', handleClick);
@@ -290,6 +420,7 @@ export function MapCanvas({
       styleLoadedRef.current = false;
       debouncedHover.cancel();
       map.off('load', handleLoad);
+      map.off('pitchend', handlePitchEnd);
       map.off('mousemove', handleMouseMove);
       map.off('mouseout', handleMouseLeave);
       map.off('click', handleClick);
@@ -342,10 +473,19 @@ export function MapCanvas({
     });
   }, [sunAzimuth, sunAltitude]);
 
-  // Real-time Macrostrat Geology Overlay visibility & opacity
+  // Real-time Vivid Draped Geology + Shadow-Sculpted Relief transition
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !styleLoadedRef.current) return;
+
+    if (map.getLayer(HYPSOMETRIC_LAYER_ID)) {
+      map.setPaintProperty(
+        HYPSOMETRIC_LAYER_ID,
+        'color-relief-opacity',
+        geologyEnabled ? 0 : 0.7,
+      );
+    }
+
     if (map.getLayer(GEOLOGY_LAYER_ID)) {
       map.setLayoutProperty(
         GEOLOGY_LAYER_ID,
@@ -354,7 +494,55 @@ export function MapCanvas({
       );
       map.setPaintProperty(GEOLOGY_LAYER_ID, 'raster-opacity', geologyOpacity);
     }
+
+    if (map.getLayer(HILLSHADE_AMBIENT_LAYER_ID)) {
+      map.setPaintProperty(
+        HILLSHADE_AMBIENT_LAYER_ID,
+        'hillshade-exaggeration',
+        geologyEnabled ? 0.24 : 0.36,
+      );
+      map.setPaintProperty(
+        HILLSHADE_AMBIENT_LAYER_ID,
+        'hillshade-highlight-color',
+        geologyEnabled ? 'rgba(226, 232, 240, 0.16)' : '#e2e8f0',
+      );
+    }
+
+    if (map.getLayer(HILLSHADE_LAYER_ID)) {
+      map.setPaintProperty(
+        HILLSHADE_LAYER_ID,
+        'hillshade-exaggeration',
+        geologyEnabled ? 0.52 : 0.68,
+      );
+      map.setPaintProperty(
+        HILLSHADE_LAYER_ID,
+        'hillshade-shadow-color',
+        geologyEnabled ? '#050a18' : '#060e20',
+      );
+      map.setPaintProperty(
+        HILLSHADE_LAYER_ID,
+        'hillshade-highlight-color',
+        geologyEnabled ? 'rgba(255, 248, 235, 0.22)' : '#fff1d6',
+      );
+    }
   }, [geologyEnabled, geologyOpacity]);
+
+  // Real-time Landmarks, Peaks & Water Labels visibility toggle
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !styleLoadedRef.current) return;
+    const vis = landmarksEnabled ? 'visible' : 'none';
+    for (const layerId of [
+      LANDMARK_TOWNS_DOT_LAYER_ID,
+      LANDMARK_TOWNS_LABEL_LAYER_ID,
+      LANDMARK_PEAKS_LAYER_ID,
+      LANDMARK_WATER_LABEL_LAYER_ID,
+    ]) {
+      if (map.getLayer(layerId)) {
+        map.setLayoutProperty(layerId, 'visibility', vis);
+      }
+    }
+  }, [landmarksEnabled]);
 
   // Sync Click-to-Inspect marker
   useEffect(() => {

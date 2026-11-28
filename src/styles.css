@@ -1066,3 +1066,180 @@ body,
   color: var(--text-secondary);
   margin-top: 1px;
 }
+
+/* Lighting Presets & Reset */
+.sidebar__heading-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.btn-reset-link {
+  padding: 2px 6px;
+  font-size: 0.65rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  background: rgba(148, 163, 184, 0.08);
+  border: 1px solid var(--border-subtle);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.btn-reset-link:hover {
+  color: var(--accent-cyan);
+  border-color: var(--border-accent);
+}
+
+.lighting-presets {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.lighting-chip {
+  padding: 6px 6px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  background: var(--surface-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 140ms ease;
+}
+
+.lighting-chip:hover {
+  color: var(--text-primary);
+  border-color: rgba(56, 189, 248, 0.4);
+}
+
+.lighting-chip--active {
+  color: #ffffff;
+  background: rgba(56, 189, 248, 0.18);
+  border-color: var(--accent-cyan);
+}
+
+/* 2D / 3D Floating Toggle */
+.view-mode-btn {
+  position: absolute;
+  top: 108px;
+  right: 10px;
+  z-index: 15;
+  width: 29px;
+  height: 29px;
+  display: grid;
+  place-items: center;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  color: var(--text-primary);
+  background: rgba(13, 19, 32, 0.9);
+  border: 1px solid var(--border-subtle);
+  border-radius: 4px;
+  box-shadow: var(--shadow-lg);
+  backdrop-filter: blur(10px);
+  cursor: pointer;
+  transition: border-color 140ms ease, color 140ms ease, background 140ms ease;
+}
+
+.view-mode-btn:hover {
+  color: var(--accent-cyan);
+  border-color: var(--border-accent);
+  background: rgba(20, 29, 47, 0.96);
+}
+
+/* Portfolio Embed Full-App Pill */
+.embed-open-pill {
+  position: absolute;
+  top: 14px;
+  left: 46px;
+  z-index: 18;
+  padding: 7px 12px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #f8fafc;
+  text-decoration: none;
+  background: rgba(13, 19, 32, 0.9);
+  border: 1px solid var(--border-accent);
+  border-radius: 999px;
+  box-shadow: var(--shadow-lg);
+  backdrop-filter: blur(12px);
+  transition: background 140ms ease, transform 140ms ease;
+}
+
+.embed-open-pill:hover {
+  background: rgba(14, 165, 233, 0.25);
+  transform: translateY(-1px);
+}
+
+/* Landmark Title in Point Inspection Card */
+.inspect-card__title {
+  font-size: 0.98rem;
+  font-weight: 700;
+  color: #f8fafc;
+  margin-bottom: 2px;
+}
+
+/* Elevation Profile CSV Button & Peak Label */
+.btn-export-csv {
+  padding: 4px 8px;
+  font-size: 0.71rem;
+  font-weight: 600;
+  color: var(--accent-cyan);
+  background: rgba(56, 189, 248, 0.12);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.btn-export-csv:hover {
+  background: rgba(56, 189, 248, 0.22);
+}
+
+.profile-svg__peak-label {
+  font-size: 9.5px;
+  font-weight: 700;
+  fill: #fbbf24;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Responsive Mobile / Narrow-Screen Layout */
+@media (max-width: 900px) {
+  .sidebar {
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    z-index: 30;
+    box-shadow: var(--shadow-lg);
+  }
+
+  .sidebar--open {
+    width: min(320px, 86vw);
+  }
+
+  .sidebar__content {
+    width: min(320px, 86vw);
+  }
+
+  .inspect-card {
+    top: auto;
+    right: 12px;
+    left: 12px;
+    bottom: 44px;
+    width: auto;
+    max-height: 46vh;
+  }
+
+  .profile-dock {
+    left: 10px;
+    right: 10px;
+    bottom: 40px;
+    padding: 10px 11px 8px;
+  }
+
+  .profile-hint {
+    display: none;
+  }
+}

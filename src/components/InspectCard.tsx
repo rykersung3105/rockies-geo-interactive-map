@@ -1,8 +1,15 @@
 import type { GeologicUnitInfo, MountainWeatherInfo } from '../lib/apis';
 
+export interface InspectedLandmark {
+  name: string;
+  category: 'town' | 'peak' | 'water';
+  elevationM?: number;
+}
+
 export interface InspectionState {
   lngLat: [number, number];
   elevationM: number | null;
+  landmark?: InspectedLandmark | null;
   geologyStatus: 'loading' | 'ready' | 'empty' | 'error';
   geology: GeologicUnitInfo | null;
   geologyError?: string;
@@ -42,7 +49,18 @@ export function InspectCard({ inspection, onClose }: InspectCardProps) {
     <section className="inspect-card" aria-label="Peak and Valley Inspection">
       <header className="inspect-card__header">
         <div>
-          <span className="inspect-card__badge">POINT INSPECTION</span>
+          <span className="inspect-card__badge">
+            {inspection.landmark
+              ? inspection.landmark.category === 'peak'
+                ? '▲ ALPINE SUMMIT'
+                : inspection.landmark.category === 'town'
+                  ? '● TOWNSHIP'
+                  : 'WATER BODY'
+              : 'POINT INSPECTION'}
+          </span>
+          {inspection.landmark ? (
+            <div className="inspect-card__title">{inspection.landmark.name}</div>
+          ) : null}
           <div className="inspect-card__coords">
             {Math.abs(lat).toFixed(4)}° {lat >= 0 ? 'N' : 'S'},{' '}
             {Math.abs(lng).toFixed(4)}° {lng >= 0 ? 'E' : 'W'}

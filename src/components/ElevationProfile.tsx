@@ -40,6 +40,22 @@ export function ElevationProfile({ profile, onHoverSample, onClose }: ElevationP
   const xTicks = [0, distRange * 0.25, distRange * 0.5, distRange * 0.75, distRange];
 
   const activeSample = hoveredIdx !== null ? profile.samples[hoveredIdx] ?? null : null;
+  const peakSample = profile.samples[profile.peakSampleIndex] ?? null;
+
+  const handleExportCsv = () => {
+    const header = 'sample,distance_km,latitude,longitude,elevation_m,grade_pct';
+    const rows = profile.samples.map(
+      (s) =>
+        `${s.index},${s.distanceKm.toFixed(4)},${s.lngLat[1].toFixed(6)},${s.lngLat[0].toFixed(6)},${s.elevationM.toFixed(2)},${s.gradePct.toFixed(2)}`,
+    );
+    const blob = new Blob([[header, ...rows].join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'rockies-elevation-profile.csv';
+    link.click();
+    URL.revokeObjectURL(url);
+  };
 
   const handlePointerMove = (event: React.MouseEvent<SVGSVGElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
@@ -89,6 +105,10 @@ export function ElevationProfile({ profile, onHoverSample, onClose }: ElevationP
                 −{Math.round(profile.totalLossM).toLocaleString()} m
               </span>
             </div>
+            <div className="profile-stat">
+              <span className="profile-stat__label">Max Grade</span>
+              <span className="profile-stat__val">{profile.maxGradePct.toFixed(1)}%</span>
+            </div>
           </div>
         </div>
 
@@ -102,6 +122,14 @@ export function ElevationProfile({ profile, onHoverSample, onClose }: ElevationP
           ) : (
             <span className="profile-hint">Hover chart to scrub 3D ridge</span>
           )}
+          <button
+            type="button"
+            className="btn-export-csv"
+            onClick={handleExportCsv}
+            title="Download 50-sample transect as CSV"
+          >
+            CSV ↓
+          </button>
           <button
             type="button"
             className="icon-close-btn"
@@ -188,6 +216,28 @@ export function ElevationProfile({ profile, onHoverSample, onClose }: ElevationP
               strokeWidth={1.8}
             />
           </>
+        ) : null}
+
+        {/* Highest point callout marker */}
+        {peakSample ? (
+          <g>
+            <circle
+              cx={toX(peakSample.distanceKm)}
+              cy={toY(peakSample.elevationM)}
+              r={4.2}
+              fill="#fbbf24"
+              stroke="#090d16"
+              strokeWidth={1.6}
+            />
+            <text
+              x={Math.min(padLeft + plotW - 36, Math.max(padLeft + 36, toX(peakSample.distanceKm)))}
+              y={Math.max(padTop + 9, toY(peakSample.elevationM) - 8)}
+              textAnchor="middle"
+              className="profile-svg__peak-label"
+            >
+              ▲ {Math.round(peakSample.elevationM).toLocaleString()}m
+            </text>
+          </g>
         ) : null}
 
         {/* Interactive hover crosshair */}

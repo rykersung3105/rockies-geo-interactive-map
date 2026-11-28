@@ -1,4 +1,6 @@
 import type { StyleSpecification } from 'maplibre-gl';
+import rockiesWaterGeoJson from './data/rockies_water.json';
+import { ROCKIES_LANDMARKS_GEOJSON } from './data/rockiesLandmarks';
 
 export interface CameraPreset {
   id: string;
@@ -34,6 +36,7 @@ export interface AppConfig {
     terrainExaggeration: number;
     aoEnabled: boolean;
     aoOpacity: number;
+    landmarksEnabled: boolean;
     sunAzimuth: number;
     sunAltitude: number;
     geologyEnabled: boolean;
@@ -75,7 +78,6 @@ function getOriginFallbackBase(): string {
 /**
  * Resolves a processed asset filename hosted in Cloudflare R2 under:
  * `<VITE_R2_BASE_URL>/<VITE_PROJECT_SLUG>/<filename>`
- * Falls back cleanly to `<origin>/dist-data/<filename>` when VITE_R2_BASE_URL is unset.
  */
 export function buildAssetUrl(filename: string): string {
   const cleanName = filename.replace(/^\/+/, '');
@@ -92,29 +94,29 @@ export function buildPmtilesUrl(filename: string): string {
   return `pmtiles://${buildAssetUrl(filename)}`;
 }
 
-/**
- * In local dev preview, stream newly baked local AO tiles before R2 sync;
- * in production builds, stream directly from Cloudflare R2.
- */
-function resolveAoPmtilesUrl(): string {
-  if (import.meta.env.DEV) {
-    return `pmtiles://${getOriginFallbackBase()}/rockies_ao.pmtiles`;
-  }
-  return buildPmtilesUrl('rockies_ao.pmtiles');
-}
-
 export const DEM_SOURCE_ID = 'rockies-dem';
+export const HYPSOMETRIC_LAYER_ID = 'rockies-hypsometric-tint';
 export const AO_SOURCE_ID = 'rockies-ao';
 export const AO_LAYER_ID = 'rockies-ao-layer';
 export const HILLSHADE_AMBIENT_LAYER_ID = 'rockies-hillshade-ambient';
 export const HILLSHADE_LAYER_ID = 'rockies-hillshade';
 export const GEOLOGY_SOURCE_ID = 'macrostrat-geology';
 export const GEOLOGY_LAYER_ID = 'macrostrat-geology-layer';
+export const WATER_SOURCE_ID = 'rockies-water';
+export const WATER_LAKE_FILL_LAYER_ID = 'rockies-water-lake-fill';
+export const WATER_LAKE_OUTLINE_LAYER_ID = 'rockies-water-lake-outline';
+export const WATER_RIVER_LAYER_ID = 'rockies-water-river';
+export const LANDMARKS_SOURCE_ID = 'rockies-landmarks';
+export const LANDMARK_TOWNS_DOT_LAYER_ID = 'rockies-towns-dot';
+export const LANDMARK_TOWNS_LABEL_LAYER_ID = 'rockies-towns-label';
+export const LANDMARK_PEAKS_LAYER_ID = 'rockies-peaks-symbol';
+export const LANDMARK_WATER_LABEL_LAYER_ID = 'rockies-water-label';
 export const EXTENT_MASK_SOURCE_ID = 'study-extent-mask';
 export const EXTENT_MASK_LAYER_ID = 'outside-extent-mask';
 export const EXTENT_BORDER_LAYER_ID = 'study-area-border';
 
 export const MACROSTRAT_TILE_URL = 'https://tiles.macrostrat.org/carto/{z}/{x}/{y}.png';
+export const GLYPHS_URL = 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf';
 
 export const PROJECT_BBOX: [number, number, number, number] = [-116.65, 50.6, -114.85, 51.65];
 
@@ -141,7 +143,6 @@ export function createExtentMaskGeoJson(
         geometry: {
           type: 'Polygon',
           coordinates: [
-            // Outer world ring (counter-clockwise)
             [
               [-180, -85],
               [180, -85],
@@ -149,7 +150,6 @@ export function createExtentMaskGeoJson(
               [-180, 85],
               [-180, -85],
             ],
-            // Inner study-area cutout hole (clockwise)
             [
               [west, south],
               [west, north],
@@ -224,6 +224,7 @@ export function createRockiesMapStyle(options: {
   demBounds: [number, number, number, number];
   aoEnabled: boolean;
   aoOpacity: number;
+  landmarksEnabled: boolean;
   sunAzimuth: number;
   sunAltitude: number;
   geologyEnabled: boolean;
@@ -237,6 +238,7 @@ export function createRockiesMapStyle(options: {
     demBounds,
     aoEnabled,
     aoOpacity,
+    landmarksEnabled,
     sunAzimuth,
     sunAltitude,
     geologyEnabled,
@@ -244,8 +246,11 @@ export function createRockiesMapStyle(options: {
     terrainExaggeration,
   } = options;
 
+  const landmarkVis = landmarksEnabled ? 'visible' : 'none';
+
   return {
     version: 8,
+    glyphs: GLYPHS_URL,
     sources: {
       'esri-dark-base': {
         type: 'raster',
@@ -284,14 +289,13 @@ export function createRockiesMapStyle(options: {
         maxzoom: 12,
         bounds: demBounds,
       },
-      'esri-dark-labels': {
-        type: 'raster',
-        tiles: [
-          'https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}',
-        ],
-        tileSize: 256,
-        maxzoom: 16,
-        bounds: projectBbox,
+      [WATER_SOURCE_ID]: {
+        type: 'geojson',
+        data: rockiesWaterGeoJson as unknown as GeoJSON.FeatureCollection,
+      },
+      [LANDMARKS_SOURCE_ID]: {
+        type: 'geojson',
+        data: ROCKIES_LANDMARKS_GEOJSON,
       },
       [EXTENT_MASK_SOURCE_ID]: {
         type: 'geojson',
@@ -317,12 +321,12 @@ export function createRockiesMapStyle(options: {
         },
       },
       {
-        // Imhof-inspired dark studio alpine hypsometric palette
-        id: 'rockies-hypsometric-tint',
+        // Imhof-inspired dark studio alpine hypsometric palette (fades out when Geology is ON)
+        id: HYPSOMETRIC_LAYER_ID,
         type: 'color-relief',
         source: DEM_SOURCE_ID,
         paint: {
-          'color-relief-opacity': 0.7,
+          'color-relief-opacity': geologyEnabled ? 0 : 0.7,
           'color-relief-color': [
             'interpolate',
             ['linear'],
@@ -347,6 +351,7 @@ export function createRockiesMapStyle(options: {
         },
       },
       {
+        // Vivid draped Macrostrat geology layer (molded to 3D mountains, boosted contrast/saturation)
         id: GEOLOGY_LAYER_ID,
         type: 'raster',
         source: GEOLOGY_SOURCE_ID,
@@ -355,7 +360,8 @@ export function createRockiesMapStyle(options: {
         },
         paint: {
           'raster-opacity': geologyOpacity,
-          'raster-saturation': 0.14,
+          'raster-saturation': 0.35,
+          'raster-contrast': 0.14,
         },
       },
       {
@@ -378,13 +384,13 @@ export function createRockiesMapStyle(options: {
         source: DEM_SOURCE_ID,
         paint: {
           'hillshade-method': 'igor',
-          'hillshade-exaggeration': 0.36,
+          'hillshade-exaggeration': geologyEnabled ? 0.24 : 0.36,
           'hillshade-shadow-color': '#040916',
-          'hillshade-highlight-color': '#e2e8f0',
+          'hillshade-highlight-color': geologyEnabled ? 'rgba(226, 232, 240, 0.16)' : '#e2e8f0',
         },
       },
       {
-        // Warm-key / cool-fill directional studio sun illumination
+        // Directional studio lighting: subtle shadow-sculpted mode when Geology is ON to prevent bleaching
         id: HILLSHADE_LAYER_ID,
         type: 'hillshade',
         source: DEM_SOURCE_ID,
@@ -393,18 +399,48 @@ export function createRockiesMapStyle(options: {
           'hillshade-illumination-anchor': 'map',
           'hillshade-illumination-direction': sunAzimuth,
           'hillshade-illumination-altitude': sunAltitude,
-          'hillshade-exaggeration': 0.68,
-          'hillshade-shadow-color': '#060e20',
-          'hillshade-highlight-color': '#fff1d6',
+          'hillshade-exaggeration': geologyEnabled ? 0.52 : 0.68,
+          'hillshade-shadow-color': geologyEnabled ? '#050a18' : '#060e20',
+          'hillshade-highlight-color': geologyEnabled ? 'rgba(255, 248, 235, 0.22)' : '#fff1d6',
           'hillshade-accent-color': '#38bdf8',
         },
       },
       {
-        id: 'basemap-labels',
-        type: 'raster',
-        source: 'esri-dark-labels',
+        // Glacial-teal highlighted rivers (Bow, Spray, Kananaskis, Cascade, Ghost, Elbow)
+        id: WATER_RIVER_LAYER_ID,
+        type: 'line',
+        source: WATER_SOURCE_ID,
+        filter: ['==', ['get', 'kind'], 'river'],
+        layout: {
+          'line-cap': 'round',
+          'line-join': 'round',
+        },
         paint: {
-          'raster-opacity': 0.85,
+          'line-color': '#38bdf8',
+          'line-width': ['interpolate', ['linear'], ['zoom'], 9, 1.1, 13, 2.8],
+          'line-opacity': 0.72,
+        },
+      },
+      {
+        // Vivid glacial turquoise-sapphire lakes (Minnewanka, Louise, Moraine, Spray, Kananaskis)
+        id: WATER_LAKE_FILL_LAYER_ID,
+        type: 'fill',
+        source: WATER_SOURCE_ID,
+        filter: ['==', ['get', 'kind'], 'lake'],
+        paint: {
+          'fill-color': '#0284c7',
+          'fill-opacity': 0.82,
+        },
+      },
+      {
+        id: WATER_LAKE_OUTLINE_LAYER_ID,
+        type: 'line',
+        source: WATER_SOURCE_ID,
+        filter: ['==', ['get', 'kind'], 'lake'],
+        paint: {
+          'line-color': '#7dd3fc',
+          'line-width': 1.25,
+          'line-opacity': 0.85,
         },
       },
       {
@@ -427,6 +463,63 @@ export function createRockiesMapStyle(options: {
           'line-color': '#38bdf8',
           'line-width': 1.5,
           'line-opacity': 0.45,
+        },
+      },
+      {
+        // Prominent water body labels
+        id: LANDMARK_WATER_LABEL_LAYER_ID,
+        type: 'symbol',
+        source: LANDMARKS_SOURCE_ID,
+        filter: ['==', ['get', 'category'], 'water'],
+        layout: {
+          visibility: landmarkVis,
+          'text-field': ['get', 'label'],
+          'text-font': ['Noto Sans Regular'],
+          'text-size': ['interpolate', ['linear'], ['zoom'], 9, 10.5, 12.5, 13],
+          'text-letter-spacing': 0.04,
+          'symbol-sort-key': ['get', 'priority'],
+        },
+        paint: {
+          'text-color': '#bae6fd',
+          'text-halo-color': '#04101d',
+          'text-halo-width': 2.1,
+        },
+      },
+      {
+        // Prominent town markers (Banff, Canmore, Lake Louise, Kananaskis)
+        id: LANDMARK_TOWNS_DOT_LAYER_ID,
+        type: 'circle',
+        source: LANDMARKS_SOURCE_ID,
+        filter: ['==', ['get', 'category'], 'town'],
+        layout: {
+          visibility: landmarkVis,
+        },
+        paint: {
+          'circle-radius': 5.5,
+          'circle-color': '#f8fafc',
+          'circle-stroke-color': '#0ea5e9',
+          'circle-stroke-width': 2.5,
+        },
+      },
+      {
+        id: LANDMARK_TOWNS_LABEL_LAYER_ID,
+        type: 'symbol',
+        source: LANDMARKS_SOURCE_ID,
+        filter: ['==', ['get', 'category'], 'town'],
+        layout: {
+          visibility: landmarkVis,
+          'text-field': ['get', 'label'],
+          'text-font': ['Noto Sans Bold'],
+          'text-size': ['interpolate', ['linear'], ['zoom'], 9, 12, 12.5, 15],
+          'text-letter-spacing': 0.12,
+          'text-offset': [0, -1.25],
+          'text-anchor': 'bottom',
+          'symbol-sort-key': 0,
+        },
+        paint: {
+          'text-color': '#ffffff',
+          'text-halo-color': '#050912',
+          'text-halo-width': 2.5,
         },
       },
     ],
@@ -461,17 +554,18 @@ export const config: AppConfig = {
   demBounds: [-116.71875, 50.513427, -114.609375, 51.835777],
   assets: {
     terrainPmtiles: buildPmtilesUrl('rockies_terrain.pmtiles'),
-    aoPmtiles: resolveAoPmtilesUrl(),
+    aoPmtiles: buildPmtilesUrl('rockies_ao.pmtiles'),
     macrostratTiles: MACROSTRAT_TILE_URL,
   },
   defaults: {
     terrainExaggeration: 1.35,
     aoEnabled: true,
     aoOpacity: 0.72,
+    landmarksEnabled: true,
     sunAzimuth: 315,
     sunAltitude: 38,
     geologyEnabled: false,
-    geologyOpacity: 0.55,
+    geologyOpacity: 0.82,
   },
   map: {
     initialViewport: {
@@ -480,7 +574,6 @@ export const config: AppConfig = {
       pitch: 60,
       bearing: -30,
     },
-    // Tight drag bounds around Banff & Kananaskis with slight 3D tilt margin
     maxBounds: [
       [PROJECT_BBOX[0] - 0.04, PROJECT_BBOX[1] - 0.04],
       [PROJECT_BBOX[2] + 0.04, PROJECT_BBOX[3] + 0.04],

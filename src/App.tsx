@@ -3,7 +3,7 @@ import type { Map as MapLibreMap } from 'maplibre-gl';
 import { config, type CameraPreset } from './config';
 import { ElevationProfile } from './components/ElevationProfile';
 import { InspectCard, type InspectionState } from './components/InspectCard';
-import { MapCanvas, type HoverPayload } from './components/MapCanvas';
+import { MapCanvas, type ClickedLandmark, type HoverPayload } from './components/MapCanvas';
 import { Sidebar } from './components/Sidebar';
 import { fetchMacrostratUnit, fetchOpenMeteoWeather } from './lib/apis';
 import {
@@ -17,8 +17,25 @@ import { loadTurf } from './lib/turf';
 const SAMPLE_TRANSECT_START: [number, number] = [-115.495, 51.142]; // Mount Rundle crest
 const SAMPLE_TRANSECT_END: [number, number] = [-115.575, 51.145]; // Bow Falls / Sulphur Mountain
 
+function detectEmbedMode(): boolean {
+  if (typeof window === 'undefined') return false;
+  return new URLSearchParams(window.location.search).get('embed') === 'true';
+}
+
+function getFullAppUrl(): string {
+  if (typeof window === 'undefined') return '/';
+  const url = new URL(window.location.href);
+  url.searchParams.delete('embed');
+  return url.toString();
+}
+
 export function App() {
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [isEmbedMode] = useState(detectEmbedMode);
+  const [sidebarOpen, setSidebarOpen] = useState(() => {
+    if (typeof window === 'undefined') return true;
+    return !detectEmbedMode() && window.innerWidth >= 900;
+  });
+  const [is3DView, setIs3DView] = useState(true);
   const [hoverInfo, setHoverInfo] = useState<HoverPayload | null>(null);
 
   const [terrainExaggeration, setTerrainExaggeration] = useState(
@@ -26,6 +43,7 @@ export function App() {
   );
   const [aoEnabled, setAoEnabled] = useState(config.defaults.aoEnabled);
   const [aoOpacity, setAoOpacity] = useState(config.defaults.aoOpacity);
+  const [landmarksEnabled, setLandmarksEnabled] = useState(config.defaults.landmarksEnabled);
   const [sunAzimuth, setSunAzimuth] = useState(config.defaults.sunAzimuth);
   const [sunAltitude, setSunAltitude] = useState(config.defaults.sunAltitude);
   const [geologyEnabled, setGeologyEnabled] = useState(config.defaults.geologyEnabled);
@@ -59,7 +77,11 @@ export function App() {
   }, []);
 
   const runInspection = useCallback(
-    (lngLat: [number, number], initialElevationM: number | null) => {
+    (
+      lngLat: [number, number],
+      initialElevationM: number | null,
+      landmark?: ClickedLandmark | null,
+    ) => {
       inspectAbortRef.current?.abort();
       const controller = new AbortController();
       inspectAbortRef.current = controller;
@@ -68,6 +90,7 @@ export function App() {
       setInspection({
         lngLat,
         elevationM: initialElevationM,
+        landmark: landmark ?? null,
         geologyStatus: 'loading',
         geology: null,
         weatherStatus: 'loading',
@@ -161,7 +184,11 @@ export function App() {
   );
 
   const handleMapClick = useCallback(
-    (lngLat: [number, number], elevationM: number | null) => {
+    (
+      lngLat: [number, number],
+      elevationM: number | null,
+      landmark?: ClickedLandmark | null,
+    ) => {
       if (drawProfileMode) {
         setProfilePoints((prev) => {
           if (prev.length === 0 || prev.length >= 2) {
@@ -176,10 +203,35 @@ export function App() {
         return;
       }
 
-      runInspection(lngLat, elevationM);
+      runInspection(lngLat, elevationM, landmark);
     },
     [drawProfileMode, buildProfileBetween, runInspection],
   );
+
+  const handleToggle2D3D = useCallback(() => {
+    const map = mapInstanceRef.current;
+    if (!map) return;
+    const nextIs3D = !is3DView;
+    setIs3DView(nextIs3D);
+    map.easeTo({
+      pitch: nextIs3D ? 60 : 0,
+      bearing: nextIs3D ? -30 : 0,
+      duration: 750,
+    });
+  }, [is3DView]);
+
+  const handleApplyLightingPreset = useCallback((azimuth: number, altitude: number) => {
+    setSunAzimuth(azimuth);
+    setSunAltitude(altitude);
+  }, []);
+
+  const handleResetControls = useCallback(() => {
+    setTerrainExaggeration(config.defaults.terrainExaggeration);
+    setAoEnabled(config.defaults.aoEnabled);
+    setAoOpacity(config.defaults.aoOpacity);
+    setSunAzimuth(config.defaults.sunAzimuth);
+    setSunAltitude(config.defaults.sunAltitude);
+  }, []);
 
   const handleToggleDrawProfile = useCallback(() => {
     setDrawProfileMode((prev) => !prev);
@@ -242,10 +294,14 @@ export function App() {
         onAoToggle={setAoEnabled}
         aoOpacity={aoOpacity}
         onAoOpacityChange={setAoOpacity}
+        landmarksEnabled={landmarksEnabled}
+        onLandmarksToggle={setLandmarksEnabled}
         sunAzimuth={sunAzimuth}
         onSunAzimuthChange={setSunAzimuth}
         sunAltitude={sunAltitude}
         onSunAltitudeChange={setSunAltitude}
+        onApplyLightingPreset={handleApplyLightingPreset}
+        onResetControls={handleResetControls}
         geologyEnabled={geologyEnabled}
         onGeologyToggle={setGeologyEnabled}
         geologyOpacity={geologyOpacity}
@@ -272,6 +328,7 @@ export function App() {
           terrainExaggeration={terrainExaggeration}
           aoEnabled={aoEnabled}
           aoOpacity={aoOpacity}
+          landmarksEnabled={landmarksEnabled}
           sunAzimuth={sunAzimuth}
           sunAltitude={sunAltitude}
           geologyEnabled={geologyEnabled}
@@ -282,8 +339,30 @@ export function App() {
           profileHoverLngLat={profileHoverLngLat}
           onMapReady={handleMapReady}
           onHover={setHoverInfo}
+          onPitchModeChange={setIs3DView}
           onMapClick={handleMapClick}
         />
+
+        <button
+          type="button"
+          className="view-mode-btn"
+          onClick={handleToggle2D3D}
+          title={is3DView ? 'Switch to 2D Top-Down view' : 'Switch to 3D Perspective view'}
+          aria-label={is3DView ? 'Switch to 2D view' : 'Switch to 3D view'}
+        >
+          {is3DView ? '2D' : '3D'}
+        </button>
+
+        {isEmbedMode ? (
+          <a
+            href={getFullAppUrl()}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="embed-open-pill"
+          >
+            Open Full App ↗
+          </a>
+        ) : null}
 
         {drawProfileMode ? (
           <div className="mode-banner" role="status">

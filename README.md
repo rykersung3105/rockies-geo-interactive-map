@@ -129,6 +129,20 @@ npm run build
 npx wrangler deploy
 ```
 
+### 4. Embedding in a Static Portfolio Site
+
+Append `?embed=true` to collapse the sidebar by default and display a compact **Open Full App ↗** button (optionally combine with MapLibre's `#zoom/lat/lng/bearing/pitch` hash to lock a specific mountain angle):
+
+```html
+<iframe
+  src="https://rockies-geo-interactive-map.mingyusung31.workers.dev/?embed=true"
+  title="Canadian Rockies 3D Geo-Elevation Dashboard"
+  loading="lazy"
+  allow="fullscreen"
+  style="width: 100%; height: 600px; border: 0; border-radius: 12px;"
+></iframe>
+```
+
 ---
 
 ## Author

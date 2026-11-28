@@ -12,10 +12,14 @@ export interface SidebarProps {
   onAoToggle: (enabled: boolean) => void;
   aoOpacity: number;
   onAoOpacityChange: (value: number) => void;
+  landmarksEnabled: boolean;
+  onLandmarksToggle: (enabled: boolean) => void;
   sunAzimuth: number;
   onSunAzimuthChange: (value: number) => void;
   sunAltitude: number;
   onSunAltitudeChange: (value: number) => void;
+  onApplyLightingPreset: (azimuth: number, altitude: number) => void;
+  onResetControls: () => void;
   geologyEnabled: boolean;
   onGeologyToggle: (enabled: boolean) => void;
   geologyOpacity: number;
@@ -50,10 +54,14 @@ export function Sidebar({
   onAoToggle,
   aoOpacity,
   onAoOpacityChange,
+  landmarksEnabled,
+  onLandmarksToggle,
   sunAzimuth,
   onSunAzimuthChange,
   sunAltitude,
   onSunAltitudeChange,
+  onApplyLightingPreset,
+  onResetControls,
   geologyEnabled,
   onGeologyToggle,
   geologyOpacity,
@@ -220,14 +228,40 @@ export function Sidebar({
               />
             </div>
           </div>
+
+          <div className="ao-card">
+            <label className="toggle-row toggle-row--compact" style={{ marginBottom: 0 }} htmlFor="landmarks-toggle">
+              <span className="toggle-row__meta">
+                <span className="toggle-row__title">Peaks, Towns &amp; Lakes</span>
+                <span className="toggle-row__desc">Summit markers (▲) &amp; prominent labels</span>
+              </span>
+              <input
+                id="landmarks-toggle"
+                type="checkbox"
+                className="toggle-checkbox"
+                checked={landmarksEnabled}
+                onChange={(e) => onLandmarksToggle(e.target.checked)}
+              />
+            </label>
+          </div>
         </section>
 
         {/* Sun Illumination */}
         <section className="sidebar__section" aria-labelledby="sun-heading">
           <div className="sidebar__section-head">
-            <h2 id="sun-heading" className="sidebar__heading">
-              Sun Illumination
-            </h2>
+            <div className="sidebar__heading-group">
+              <h2 id="sun-heading" className="sidebar__heading">
+                Sun Illumination
+              </h2>
+              <button
+                type="button"
+                className="btn-reset-link"
+                onClick={onResetControls}
+                title="Reset relief and lighting sliders to defaults"
+              >
+                Reset
+              </button>
+            </div>
             <svg
               width="48"
               height="48"
@@ -243,6 +277,30 @@ export function Sidebar({
                 N
               </text>
             </svg>
+          </div>
+
+          <div className="lighting-presets" role="group" aria-label="Lighting presets">
+            <button
+              type="button"
+              className={`lighting-chip ${sunAzimuth === 105 && sunAltitude === 16 ? 'lighting-chip--active' : ''}`}
+              onClick={() => onApplyLightingPreset(105, 16)}
+            >
+              Dawn
+            </button>
+            <button
+              type="button"
+              className={`lighting-chip ${sunAzimuth === 295 && sunAltitude === 22 ? 'lighting-chip--active' : ''}`}
+              onClick={() => onApplyLightingPreset(295, 22)}
+            >
+              Golden Hr
+            </button>
+            <button
+              type="button"
+              className={`lighting-chip ${sunAzimuth === 185 && sunAltitude === 66 ? 'lighting-chip--active' : ''}`}
+              onClick={() => onApplyLightingPreset(185, 66)}
+            >
+              High Noon
+            </button>
           </div>
 
           <div className="control-group">

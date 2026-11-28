@@ -16,6 +16,8 @@ export interface ElevationProfileResult {
   totalDistanceKm: number;
   minElevationM: number;
   maxElevationM: number;
+  peakSampleIndex: number;
+  maxGradePct: number;
   totalGainM: number;
   totalLossM: number;
   hadUnloadedSamples: boolean;
@@ -108,12 +110,17 @@ export async function computeElevationProfile(
 
   let minElevationM = Infinity;
   let maxElevationM = -Infinity;
+  let peakSampleIndex = 0;
+  let maxGradePct = 0;
   let totalGainM = 0;
   let totalLossM = 0;
 
   const samples: ProfileSamplePoint[] = elevations.map((elev, idx) => {
     if (elev < minElevationM) minElevationM = elev;
-    if (elev > maxElevationM) maxElevationM = elev;
+    if (elev > maxElevationM) {
+      maxElevationM = elev;
+      peakSampleIndex = idx;
+    }
 
     let gradePct = 0;
     if (idx > 0) {
@@ -124,6 +131,9 @@ export async function computeElevationProfile(
       const dHorizM = (distancesKm[idx] - distancesKm[idx - 1]) * 1000;
       if (dHorizM > 0.1) {
         gradePct = (dElev / dHorizM) * 100;
+        if (Math.abs(gradePct) > maxGradePct) {
+          maxGradePct = Math.abs(gradePct);
+        }
       }
     }
 
@@ -143,6 +153,8 @@ export async function computeElevationProfile(
     totalDistanceKm,
     minElevationM: Number.isFinite(minElevationM) ? minElevationM : 0,
     maxElevationM: Number.isFinite(maxElevationM) ? maxElevationM : 0,
+    peakSampleIndex,
+    maxGradePct,
     totalGainM,
     totalLossM,
     hadUnloadedSamples,
