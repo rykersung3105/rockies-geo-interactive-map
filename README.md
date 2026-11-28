@@ -1,5 +1,7 @@
 # Canadian Rockies 3D Geo-Elevation Dashboard
 
+**Live Deployment:** https://rockies-geo-interactive-map.mingyusung31.workers.dev
+
 An interactive, cloud-native 3D terrain, bedrock geology, and alpine weather dashboard covering **Banff National Park and Kananaskis Country** (`[-116.65, 50.60, -114.85, 51.65]`) in the Alberta Cordillera.
 
 Created by **Ryker Sung**.
@@ -120,10 +122,11 @@ just to-terrarium raw-data/rockies_dtm.tif dist-data/rockies_terrain.pmtiles
 .\scripts\sync_r2.ps1 -ProjectSlug rockies-geo-interactive-map
 ```
 
-### 3. Production Build
+### 3. Production Build & Cloudflare Deployment
 
 ```powershell
 npm run build
+npx wrangler deploy
 ```
 
 ---
