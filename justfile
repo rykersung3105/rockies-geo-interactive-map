@@ -39,17 +39,18 @@ to-cog input output='' compression='ZSTD' blocksize='512' resampling='AVERAGE':
 # Terrarium formula: height = (R * 256 + G + B / 256) - 32768
 to-terrarium input output='' min_zoom='' max_zoom='' base_val='-32768' interval='0.00390625':
     $ErrorActionPreference = 'Stop'; \
+    Remove-Item Env:PROJ_DATA -ErrorAction SilentlyContinue; \
+    Remove-Item Env:PROJ_LIB -ErrorAction SilentlyContinue; \
     New-Item -ItemType Directory -Force -Path '{{dist_dir}}' | Out-Null; \
     $base = [System.IO.Path]::GetFileNameWithoutExtension('{{input}}'); \
     $outPath = if ('{{output}}' -ne '') { '{{output}}' } else { Join-Path '{{dist_dir}}' "$base-terrarium.pmtiles" }; \
     $tmpRgb = Join-Path ([System.IO.Path]::GetTempPath()) "$base-rgb.tif"; \
     $tmpMb = Join-Path ([System.IO.Path]::GetTempPath()) "$base-terrarium.mbtiles"; \
-    $wslIn = (wsl wslpath -a ('{{input}}' -replace '\\', '/')).Trim(); \
     $wslRgb = (wsl wslpath -a ($tmpRgb -replace '\\', '/')).Trim(); \
     $wslMb = (wsl wslpath -a ($tmpMb -replace '\\', '/')).Trim(); \
     $wslOut = (wsl wslpath -a ($outPath -replace '\\', '/')).Trim(); \
     try { \
-        wsl rio rgbify -b {{base_val}} -i {{interval}} "$wslIn" "$wslRgb"; \
+        rio rgbify -b {{base_val}} -i {{interval}} '{{input}}' "$tmpRgb"; \
         $gdalArgs = @('-of', 'MBTILES', '-co', 'TILE_FORMAT=PNG'); \
         if ('{{min_zoom}}' -ne '') { $gdalArgs += @('-co', 'MINZOOM={{min_zoom}}') }; \
         if ('{{max_zoom}}' -ne '') { $gdalArgs += @('-co', 'MAXZOOM={{max_zoom}}') }; \

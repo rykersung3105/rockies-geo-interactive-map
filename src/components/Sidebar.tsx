@@ -1,99 +1,334 @@
-import type { ReactNode } from 'react';
-
-export type ModuleStatus = 'idle' | 'loading' | 'ready' | 'error';
-
-export interface ModuleToggleItem {
-  id: 'deckGl' | 'turf' | 'duckDb';
-  label: string;
-  description: string;
-  enabled: boolean;
-  status: ModuleStatus;
-  error?: string;
-}
+import type { CameraPreset } from '../config';
 
 export interface SidebarProps {
   title: string;
+  subtitle: string;
   isOpen: boolean;
   onToggle: () => void;
-  modules: ModuleToggleItem[];
-  onToggleModule: (id: ModuleToggleItem['id']) => void;
-  filtersSlot?: ReactNode;
-  legendSlot?: ReactNode;
+  terrainExaggeration: number;
+  onTerrainExaggerationChange: (value: number) => void;
+  sunAzimuth: number;
+  onSunAzimuthChange: (value: number) => void;
+  sunAltitude: number;
+  onSunAltitudeChange: (value: number) => void;
+  geologyEnabled: boolean;
+  onGeologyToggle: (enabled: boolean) => void;
+  geologyOpacity: number;
+  onGeologyOpacityChange: (value: number) => void;
+  drawProfileMode: boolean;
+  profileStepCount: number;
+  onToggleDrawProfile: () => void;
+  onRunSampleProfile: () => void;
+  onClearProfile: () => void;
+  hasProfile: boolean;
+  cameraPresets: CameraPreset[];
+  activePresetId: string | null;
+  onSelectPreset: (preset: CameraPreset) => void;
+  usingLocalFallback: boolean;
+}
+
+function azimuthToCardinal(deg: number): string {
+  const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+  const idx = Math.round((((deg % 360) + 360) % 360) / 45) % 8;
+  return dirs[idx];
 }
 
 export function Sidebar({
   title,
+  subtitle,
   isOpen,
   onToggle,
-  modules,
-  onToggleModule,
-  filtersSlot,
-  legendSlot,
+  terrainExaggeration,
+  onTerrainExaggerationChange,
+  sunAzimuth,
+  onSunAzimuthChange,
+  sunAltitude,
+  onSunAltitudeChange,
+  geologyEnabled,
+  onGeologyToggle,
+  geologyOpacity,
+  onGeologyOpacityChange,
+  drawProfileMode,
+  profileStepCount,
+  onToggleDrawProfile,
+  onRunSampleProfile,
+  onClearProfile,
+  hasProfile,
+  cameraPresets,
+  activePresetId,
+  onSelectPreset,
+  usingLocalFallback,
 }: SidebarProps) {
+  const rad = ((sunAzimuth - 90) * Math.PI) / 180;
+  const radiusScale = Math.cos((sunAltitude * Math.PI) / 180) * 18;
+  const sunDotX = 24 + Math.cos(rad) * radiusScale;
+  const sunDotY = 24 + Math.sin(rad) * radiusScale;
+
   return (
-    <aside className={`sidebar ${isOpen ? 'sidebar--open' : 'sidebar--collapsed'}`} aria-label="Map controls">
+    <aside
+      className={`sidebar ${isOpen ? 'sidebar--open' : 'sidebar--collapsed'}`}
+      aria-label="3D Terrain and Geology Controls"
+    >
       <button
         type="button"
         className="sidebar__toggle"
         onClick={onToggle}
         aria-expanded={isOpen}
         aria-controls="sidebar-panel"
-        title={isOpen ? 'Collapse sidebar' : 'Expand sidebar'}
+        title={isOpen ? 'Collapse control sidebar' : 'Expand control sidebar'}
       >
         {isOpen ? '⟨' : '⟩'}
       </button>
 
       <div id="sidebar-panel" className="sidebar__content" hidden={!isOpen}>
         <header className="sidebar__header">
+          <div className="sidebar__eyebrow">
+            <span className="sidebar__dot" />
+            <span>ALBERTA CORDILLERA · EPSG:3857</span>
+          </div>
           <h1 className="sidebar__title">{title}</h1>
+          <p className="sidebar__subtitle">{subtitle}</p>
         </header>
 
-        <section className="sidebar__section" aria-labelledby="filters-heading">
-          <h2 id="filters-heading" className="sidebar__heading">
-            Filters
-          </h2>
-          {filtersSlot ?? (
-            <p className="sidebar__placeholder">
-              Add dataset-specific layer toggles or attribute filters here.
+        {/* Elevation Profile Tool */}
+        <section className="sidebar__section" aria-labelledby="tools-heading">
+          <div className="sidebar__section-head">
+            <h2 id="tools-heading" className="sidebar__heading">
+              Transect &amp; Inspection
+            </h2>
+          </div>
+
+          <div className="tool-card">
+            <div className="tool-card__actions">
+              <button
+                type="button"
+                className={`btn-tool ${drawProfileMode ? 'btn-tool--active' : ''}`}
+                onClick={onToggleDrawProfile}
+                aria-pressed={drawProfileMode}
+              >
+                <span className="btn-tool__icon">⛰</span>
+                <span>{drawProfileMode ? 'Drawing Profile (Active)' : 'Draw Elevation Profile'}</span>
+              </button>
+
+              {hasProfile ? (
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={onClearProfile}
+                  title="Clear current elevation transect"
+                >
+                  Clear
+                </button>
+              ) : null}
+            </div>
+
+            <p className="tool-card__hint">
+              {drawProfileMode
+                ? profileStepCount === 0
+                  ? 'Step 1 of 2: Click start point (A) on any ridge or valley.'
+                  : profileStepCount === 1
+                    ? 'Step 2 of 2: Click end point (B) to sample 50 terrain points.'
+                    : 'Transect plotted! Click anywhere on the map to start a new profile.'
+                : 'Click any peak or valley on the 3D map to inspect elevation, bedrock geology, and live alpine weather.'}
             </p>
-          )}
+
+            <button
+              type="button"
+              className="btn-preset-transect"
+              onClick={onRunSampleProfile}
+            >
+              Sample Mt. Rundle → Sulphur Mtn Transect
+            </button>
+          </div>
         </section>
 
-        <section className="sidebar__section" aria-labelledby="legend-heading">
-          <h2 id="legend-heading" className="sidebar__heading">
-            Legend
-          </h2>
-          {legendSlot ?? (
-            <p className="sidebar__placeholder">
-              Add symbology swatches or continuous color ramps here.
-            </p>
-          )}
+        {/* 3D Terrain Exaggeration */}
+        <section className="sidebar__section" aria-labelledby="terrain-heading">
+          <div className="sidebar__section-head">
+            <h2 id="terrain-heading" className="sidebar__heading">
+              3D Terrain Relief
+            </h2>
+          </div>
+
+          <div className="control-group">
+            <div className="control-label-row">
+              <label htmlFor="exaggeration-slider" className="control-label">
+                Vertical Exaggeration
+              </label>
+              <span className="control-value">{terrainExaggeration.toFixed(2)}×</span>
+            </div>
+            <input
+              id="exaggeration-slider"
+              type="range"
+              className="range-slider"
+              min={0.5}
+              max={2.5}
+              step={0.05}
+              value={terrainExaggeration}
+              onChange={(e) => onTerrainExaggerationChange(Number.parseFloat(e.target.value))}
+            />
+            <div className="control-ticks">
+              <span>0.5× Flat</span>
+              <span>1.0× True</span>
+              <span>2.5× Dramatic</span>
+            </div>
+          </div>
         </section>
 
-        <section className="sidebar__section" aria-labelledby="modules-heading">
-          <h2 id="modules-heading" className="sidebar__heading">
-            On-Demand Modules
-          </h2>
-          <ul className="module-list">
-            {modules.map((mod) => (
-              <li key={mod.id} className="module-item">
-                <label className="module-item__label">
-                  <input
-                    type="checkbox"
-                    checked={mod.enabled}
-                    onChange={() => onToggleModule(mod.id)}
-                  />
-                  <span className="module-item__meta">
-                    <span className="module-item__name">{mod.label}</span>
-                    <span className="module-item__desc">{mod.description}</span>
-                  </span>
-                  <span className={`module-badge module-badge--${mod.status}`}>{mod.status}</span>
+        {/* Sun Illumination */}
+        <section className="sidebar__section" aria-labelledby="sun-heading">
+          <div className="sidebar__section-head">
+            <h2 id="sun-heading" className="sidebar__heading">
+              Sun Illumination
+            </h2>
+            <svg
+              width="48"
+              height="48"
+              viewBox="0 0 48 48"
+              className="sun-compass"
+              aria-hidden="true"
+            >
+              <circle cx="24" cy="24" r="20" className="sun-compass__ring" />
+              <circle cx="24" cy="24" r="10" className="sun-compass__inner" />
+              <line x1="24" y1="24" x2={sunDotX} y2={sunDotY} className="sun-compass__ray" />
+              <circle cx={sunDotX} cy={sunDotY} r="4" className="sun-compass__sun" />
+              <text x="24" y="9" textAnchor="middle" className="sun-compass__north">
+                N
+              </text>
+            </svg>
+          </div>
+
+          <div className="control-group">
+            <div className="control-label-row">
+              <label htmlFor="azimuth-slider" className="control-label">
+                Sun Azimuth
+              </label>
+              <span className="control-value">
+                {sunAzimuth}° {azimuthToCardinal(sunAzimuth)}
+              </span>
+            </div>
+            <input
+              id="azimuth-slider"
+              type="range"
+              className="range-slider"
+              min={0}
+              max={360}
+              step={1}
+              value={sunAzimuth}
+              onChange={(e) => onSunAzimuthChange(Number.parseInt(e.target.value, 10))}
+            />
+            <div className="control-ticks">
+              <span>0° N</span>
+              <span>180° S</span>
+              <span>315° NW</span>
+            </div>
+          </div>
+
+          <div className="control-group">
+            <div className="control-label-row">
+              <label htmlFor="altitude-slider" className="control-label">
+                Sun Altitude
+              </label>
+              <span className="control-value">{sunAltitude}°</span>
+            </div>
+            <input
+              id="altitude-slider"
+              type="range"
+              className="range-slider"
+              min={5}
+              max={85}
+              step={1}
+              value={sunAltitude}
+              onChange={(e) => onSunAltitudeChange(Number.parseInt(e.target.value, 10))}
+            />
+            <div className="control-ticks">
+              <span>5° Alpine Glow</span>
+              <span>45° Mid</span>
+              <span>85° Noon</span>
+            </div>
+          </div>
+        </section>
+
+        {/* Macrostrat Geology Overlay */}
+        <section className="sidebar__section" aria-labelledby="geology-heading">
+          <div className="sidebar__section-head">
+            <h2 id="geology-heading" className="sidebar__heading">
+              Bedrock Geology
+            </h2>
+          </div>
+
+          <div className="geology-card">
+            <label className="toggle-row" htmlFor="geology-toggle">
+              <span className="toggle-row__meta">
+                <span className="toggle-row__title">Macrostrat Carto Overlay</span>
+                <span className="toggle-row__desc">
+                  Paleozoic thrust sheets &amp; Mesozoic foreland units
+                </span>
+              </span>
+              <input
+                id="geology-toggle"
+                type="checkbox"
+                className="toggle-checkbox"
+                checked={geologyEnabled}
+                onChange={(e) => onGeologyToggle(e.target.checked)}
+              />
+            </label>
+
+            <div className={`control-group ${!geologyEnabled ? 'control-group--disabled' : ''}`}>
+              <div className="control-label-row">
+                <label htmlFor="geology-opacity-slider" className="control-label">
+                  Overlay Opacity
                 </label>
-                {mod.error ? <p className="module-item__error">{mod.error}</p> : null}
-              </li>
-            ))}
-          </ul>
+                <span className="control-value">{Math.round(geologyOpacity * 100)}%</span>
+              </div>
+              <input
+                id="geology-opacity-slider"
+                type="range"
+                className="range-slider"
+                min={0.1}
+                max={0.95}
+                step={0.05}
+                disabled={!geologyEnabled}
+                value={geologyOpacity}
+                onChange={(e) => onGeologyOpacityChange(Number.parseFloat(e.target.value))}
+              />
+            </div>
+          </div>
         </section>
+
+        {/* Camera Landmarks */}
+        <section className="sidebar__section" aria-labelledby="landmarks-heading">
+          <div className="sidebar__section-head">
+            <h2 id="landmarks-heading" className="sidebar__heading">
+              Alpine Viewpoints
+            </h2>
+          </div>
+          <div className="preset-grid">
+            {cameraPresets.map((preset) => (
+              <button
+                key={preset.id}
+                type="button"
+                className={`preset-btn ${activePresetId === preset.id ? 'preset-btn--active' : ''}`}
+                onClick={() => onSelectPreset(preset)}
+              >
+                <span className="preset-btn__name">{preset.label}</span>
+                <span className="preset-btn__sub">{preset.subtitle}</span>
+              </button>
+            ))}
+          </div>
+        </section>
+
+        <footer className="sidebar__footer">
+          <div className="source-pill">
+            <span className="source-pill__label">DEM Source</span>
+            <span className="source-pill__val">
+              {usingLocalFallback ? 'PMTiles (Local Dev Stream)' : 'Cloudflare R2 PMTiles'}
+            </span>
+          </div>
+          <p className="sidebar__credits">
+            NRCan MRDEM-30 (778–3,545 m) · Macrostrat v2 · Open-Meteo
+          </p>
+        </footer>
       </div>
     </aside>
   );

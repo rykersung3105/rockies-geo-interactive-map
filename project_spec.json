@@ -1,0 +1,20 @@
+{
+  "project_name": "rockies-geo-interactive-map",
+  "region": "Banff and Kananaskis, Canadian Rockies, Alberta, Canada",
+  "bbox_wgs84": [-116.65, 50.60, -114.85, 51.65],
+  "estimated_data_size_mb": 120,
+  "requires_3d_terrain": true,
+  "requires_client_analytics": false,
+  "data_sources": {
+    "elevation": "NRCan CanElevation STAC API (mrdem-30 DTM)",
+    "geology": "Macrostrat Carto Tiles & API (rock units, lithology, ages)",
+    "weather": "Open-Meteo Forecast API (click-to-query mountain conditions)"
+  },
+  "interactive_features": [
+    "3D MapLibre terrain with exaggeration slider",
+    "Adjustable sun azimuth and altitude hillshade lighting",
+    "Toggleable Macrostrat geology overlay with click-to-inspect rock unit card",
+    "Interactive point-to-point elevation profile chart using Turf.js",
+    "Click-to-query live mountain weather via Open-Meteo"
+  ]
+}

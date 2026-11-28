@@ -1,159 +1,318 @@
-import { useCallback, useEffect, useState } from 'react';
-import { config } from './config';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { Map as MapLibreMap } from 'maplibre-gl';
+import { config, type CameraPreset } from './config';
+import { ElevationProfile } from './components/ElevationProfile';
+import { InspectCard, type InspectionState } from './components/InspectCard';
 import { MapCanvas, type HoverPayload } from './components/MapCanvas';
-import { Sidebar, type ModuleStatus, type ModuleToggleItem } from './components/Sidebar';
-import { disposeDuckDb, loadDuckDb } from './lib/duckdb';
+import { Sidebar } from './components/Sidebar';
+import { fetchMacrostratUnit, fetchOpenMeteoWeather } from './lib/apis';
+import {
+  computeElevationProfile,
+  getTrueTerrainElevation,
+  type ElevationProfileResult,
+  type ProfileSamplePoint,
+} from './lib/elevationProfile';
 import { loadTurf } from './lib/turf';
 
-interface ModuleState {
-  enabled: boolean;
-  status: ModuleStatus;
-  error?: string;
-}
+const SAMPLE_TRANSECT_START: [number, number] = [-115.495, 51.142]; // Mount Rundle crest
+const SAMPLE_TRANSECT_END: [number, number] = [-115.575, 51.145]; // Bow Falls / Sulphur Mountain
 
 export function App() {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [hoverInfo, setHoverInfo] = useState<HoverPayload | null>(null);
 
-  const [deckState, setDeckState] = useState<ModuleState>({
-    enabled: config.modules.deckGl,
-    status: 'idle',
-  });
-  const [turfState, setTurfState] = useState<ModuleState>({
-    enabled: config.modules.turf,
-    status: 'idle',
-  });
-  const [duckDbState, setDuckDbState] = useState<ModuleState>({
-    enabled: config.modules.duckDb,
-    status: 'idle',
-  });
+  const [terrainExaggeration, setTerrainExaggeration] = useState(
+    config.defaults.terrainExaggeration,
+  );
+  const [sunAzimuth, setSunAzimuth] = useState(config.defaults.sunAzimuth);
+  const [sunAltitude, setSunAltitude] = useState(config.defaults.sunAltitude);
+  const [geologyEnabled, setGeologyEnabled] = useState(config.defaults.geologyEnabled);
+  const [geologyOpacity, setGeologyOpacity] = useState(config.defaults.geologyOpacity);
+
+  const [activePresetId, setActivePresetId] = useState<string | null>(
+    config.cameraPresets[0]?.id ?? null,
+  );
+
+  const [drawProfileMode, setDrawProfileMode] = useState(false);
+  const [profilePoints, setProfilePoints] = useState<Array<[number, number]>>([]);
+  const [profileResult, setProfileResult] = useState<ElevationProfileResult | null>(null);
+  const [profileHoverLngLat, setProfileHoverLngLat] = useState<[number, number] | null>(null);
+
+  const [inspection, setInspection] = useState<InspectionState | null>(null);
+
+  const mapInstanceRef = useRef<MapLibreMap | null>(null);
+  const inspectAbortRef = useRef<AbortController | null>(null);
+
+  // Warm up @turf/turf when Draw Profile is enabled
+  useEffect(() => {
+    if (drawProfileMode) {
+      void loadTurf();
+    }
+  }, [drawProfileMode]);
 
   useEffect(() => {
-    if (!turfState.enabled) {
-      setTurfState((prev) => ({ ...prev, status: 'idle', error: undefined }));
-      return;
-    }
+    return () => {
+      inspectAbortRef.current?.abort();
+    };
+  }, []);
 
-    let cancelled = false;
-    setTurfState((prev) => ({ ...prev, status: 'loading', error: undefined }));
+  const runInspection = useCallback(
+    (lngLat: [number, number], initialElevationM: number | null) => {
+      inspectAbortRef.current?.abort();
+      const controller = new AbortController();
+      inspectAbortRef.current = controller;
 
-    loadTurf()
-      .then(() => {
-        if (!cancelled) {
-          setTurfState((prev) => ({ ...prev, status: 'ready' }));
-        }
-      })
-      .catch((error: unknown) => {
-        if (!cancelled) {
-          setTurfState((prev) => ({
-            ...prev,
-            status: 'error',
-            error: error instanceof Error ? error.message : 'Failed to load @turf/turf',
-          }));
-        }
+      const [lng, lat] = lngLat;
+      setInspection({
+        lngLat,
+        elevationM: initialElevationM,
+        geologyStatus: 'loading',
+        geology: null,
+        weatherStatus: 'loading',
+        weather: null,
       });
 
-    return () => {
-      cancelled = true;
-    };
-  }, [turfState.enabled]);
+      // If DEM tile was still decoding on click, re-read on next map idle
+      if (initialElevationM === null && mapInstanceRef.current) {
+        const map = mapInstanceRef.current;
+        map.once('idle', () => {
+          if (controller.signal.aborted) return;
+          const refreshed = getTrueTerrainElevation(map, lngLat);
+          if (refreshed !== null) {
+            setInspection((prev) => (prev ? { ...prev, elevationM: refreshed } : prev));
+          }
+        });
+      }
 
-  useEffect(() => {
-    if (!duckDbState.enabled) {
-      void disposeDuckDb();
-      setDuckDbState((prev) => ({ ...prev, status: 'idle', error: undefined }));
-      return;
+      fetchMacrostratUnit(lat, lng, controller.signal)
+        .then((unit) => {
+          if (controller.signal.aborted) return;
+          setInspection((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  geologyStatus: unit ? 'ready' : 'empty',
+                  geology: unit,
+                }
+              : prev,
+          );
+        })
+        .catch((err: unknown) => {
+          if (controller.signal.aborted) return;
+          setInspection((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  geologyStatus: 'error',
+                  geologyError: err instanceof Error ? err.message : 'Macrostrat query failed',
+                }
+              : prev,
+          );
+        });
+
+      fetchOpenMeteoWeather(lat, lng, controller.signal)
+        .then((weather) => {
+          if (controller.signal.aborted) return;
+          setInspection((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  weatherStatus: 'ready',
+                  weather,
+                }
+              : prev,
+          );
+        })
+        .catch((err: unknown) => {
+          if (controller.signal.aborted) return;
+          setInspection((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  weatherStatus: 'error',
+                  weatherError: err instanceof Error ? err.message : 'Open-Meteo query failed',
+                }
+              : prev,
+          );
+        });
+    },
+    [],
+  );
+
+  const buildProfileBetween = useCallback(
+    async (start: [number, number], end: [number, number]) => {
+      const map = mapInstanceRef.current;
+      if (!map) return;
+
+      const result = await computeElevationProfile(map, start, end, 50);
+      setProfileResult(result);
+
+      if (result.hadUnloadedSamples) {
+        map.once('idle', () => {
+          void computeElevationProfile(map, start, end, 50).then((refreshed) => {
+            setProfileResult(refreshed);
+          });
+        });
+      }
+    },
+    [],
+  );
+
+  const handleMapClick = useCallback(
+    (lngLat: [number, number], elevationM: number | null) => {
+      if (drawProfileMode) {
+        setProfilePoints((prev) => {
+          if (prev.length === 0 || prev.length >= 2) {
+            setProfileResult(null);
+            setProfileHoverLngLat(null);
+            return [lngLat];
+          }
+          const next: Array<[number, number]> = [prev[0], lngLat];
+          void buildProfileBetween(next[0], next[1]);
+          return next;
+        });
+        return;
+      }
+
+      runInspection(lngLat, elevationM);
+    },
+    [drawProfileMode, buildProfileBetween, runInspection],
+  );
+
+  const handleToggleDrawProfile = useCallback(() => {
+    setDrawProfileMode((prev) => !prev);
+  }, []);
+
+  const handleClearProfile = useCallback(() => {
+    setProfilePoints([]);
+    setProfileResult(null);
+    setProfileHoverLngLat(null);
+  }, []);
+
+  const handleRunSampleProfile = useCallback(() => {
+    const map = mapInstanceRef.current;
+    setDrawProfileMode(true);
+    setProfilePoints([SAMPLE_TRANSECT_START, SAMPLE_TRANSECT_END]);
+    setProfileHoverLngLat(null);
+
+    if (map) {
+      if (map.areTilesLoaded()) {
+        void buildProfileBetween(SAMPLE_TRANSECT_START, SAMPLE_TRANSECT_END);
+      } else {
+        void buildProfileBetween(SAMPLE_TRANSECT_START, SAMPLE_TRANSECT_END);
+        map.once('idle', () => {
+          void buildProfileBetween(SAMPLE_TRANSECT_START, SAMPLE_TRANSECT_END);
+        });
+      }
     }
+  }, [buildProfileBetween]);
 
-    let cancelled = false;
-    setDuckDbState((prev) => ({ ...prev, status: 'loading', error: undefined }));
-
-    loadDuckDb()
-      .then(() => {
-        if (!cancelled) {
-          setDuckDbState((prev) => ({ ...prev, status: 'ready' }));
-        }
-      })
-      .catch((error: unknown) => {
-        if (!cancelled) {
-          setDuckDbState((prev) => ({
-            ...prev,
-            status: 'error',
-            error: error instanceof Error ? error.message : 'Failed to load DuckDB-Wasm',
-          }));
-        }
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [duckDbState.enabled]);
-
-  useEffect(() => {
-    return () => {
-      void disposeDuckDb();
-    };
+  const handleSelectPreset = useCallback((preset: CameraPreset) => {
+    setActivePresetId(preset.id);
+    mapInstanceRef.current?.flyTo({
+      center: preset.center,
+      zoom: preset.zoom,
+      pitch: preset.pitch,
+      bearing: preset.bearing,
+      duration: 1600,
+      essential: true,
+    });
   }, []);
 
-  const handleDeckStatusChange = useCallback((status: ModuleStatus, error?: string) => {
-    setDeckState((prev) => ({ ...prev, status, error }));
+  const handleHoverSample = useCallback((sample: ProfileSamplePoint | null) => {
+    setProfileHoverLngLat(sample ? sample.lngLat : null);
   }, []);
 
-  const handleToggleModule = useCallback((id: ModuleToggleItem['id']) => {
-    if (id === 'deckGl') {
-      setDeckState((prev) => ({ ...prev, enabled: !prev.enabled }));
-    } else if (id === 'turf') {
-      setTurfState((prev) => ({ ...prev, enabled: !prev.enabled }));
-    } else if (id === 'duckDb') {
-      setDuckDbState((prev) => ({ ...prev, enabled: !prev.enabled }));
-    }
+  const handleMapReady = useCallback((map: MapLibreMap) => {
+    mapInstanceRef.current = map;
   }, []);
-
-  const modules: ModuleToggleItem[] = [
-    {
-      id: 'deckGl',
-      label: 'deck.gl',
-      description: 'GPU-accelerated WebGL overlay',
-      ...deckState,
-    },
-    {
-      id: 'turf',
-      label: '@turf/turf',
-      description: 'Client-side geometry analysis',
-      ...turfState,
-    },
-    {
-      id: 'duckDb',
-      label: 'DuckDB-Wasm',
-      description: 'In-browser GeoParquet SQL',
-      ...duckDbState,
-    },
-  ];
 
   return (
     <div className="app-shell">
       <Sidebar
         title={config.projectTitle}
+        subtitle={config.projectSubtitle}
         isOpen={sidebarOpen}
         onToggle={() => setSidebarOpen((open) => !open)}
-        modules={modules}
-        onToggleModule={handleToggleModule}
+        terrainExaggeration={terrainExaggeration}
+        onTerrainExaggerationChange={setTerrainExaggeration}
+        sunAzimuth={sunAzimuth}
+        onSunAzimuthChange={setSunAzimuth}
+        sunAltitude={sunAltitude}
+        onSunAltitudeChange={setSunAltitude}
+        geologyEnabled={geologyEnabled}
+        onGeologyToggle={setGeologyEnabled}
+        geologyOpacity={geologyOpacity}
+        onGeologyOpacityChange={setGeologyOpacity}
+        drawProfileMode={drawProfileMode}
+        profileStepCount={profilePoints.length}
+        onToggleDrawProfile={handleToggleDrawProfile}
+        onRunSampleProfile={handleRunSampleProfile}
+        onClearProfile={handleClearProfile}
+        hasProfile={profilePoints.length > 0}
+        cameraPresets={config.cameraPresets}
+        activePresetId={activePresetId}
+        onSelectPreset={handleSelectPreset}
+        usingLocalFallback={config.usingLocalFallback}
       />
 
       <main className="map-stage">
         <MapCanvas
-          enableDeckGl={deckState.enabled}
+          terrainExaggeration={terrainExaggeration}
+          sunAzimuth={sunAzimuth}
+          sunAltitude={sunAltitude}
+          geologyEnabled={geologyEnabled}
+          geologyOpacity={geologyOpacity}
+          drawProfileMode={drawProfileMode}
+          inspectLngLat={inspection ? inspection.lngLat : null}
+          profilePoints={profilePoints}
+          profileHoverLngLat={profileHoverLngLat}
+          onMapReady={handleMapReady}
           onHover={setHoverInfo}
-          onDeckStatusChange={handleDeckStatusChange}
+          onMapClick={handleMapClick}
         />
+
+        {drawProfileMode ? (
+          <div className="mode-banner" role="status">
+            <span className="mode-banner__pulse" />
+            <span>
+              <strong>Draw Profile Mode:</strong>{' '}
+              {profilePoints.length === 0
+                ? 'Click Point A on the 3D terrain'
+                : profilePoints.length === 1
+                  ? 'Click Point B to compute 50-point elevation transect'
+                  : 'Profile rendered — click map to start a new transect'}
+            </span>
+          </div>
+        ) : null}
+
+        {inspection ? (
+          <InspectCard
+            inspection={inspection}
+            onClose={() => {
+              inspectAbortRef.current?.abort();
+              setInspection(null);
+            }}
+          />
+        ) : null}
+
+        {profileResult ? (
+          <ElevationProfile
+            profile={profileResult}
+            onHoverSample={handleHoverSample}
+            onClose={handleClearProfile}
+          />
+        ) : null}
 
         {hoverInfo ? (
           <div className="hover-readout" aria-live="polite">
             <span>
-              {hoverInfo.lngLat[0].toFixed(4)}, {hoverInfo.lngLat[1].toFixed(4)}
+              {hoverInfo.lngLat[1].toFixed(4)}° N, {Math.abs(hoverInfo.lngLat[0]).toFixed(4)}° W
             </span>
-            {hoverInfo.feature?.layer.id ? (
-              <span className="hover-readout__layer">{hoverInfo.feature.layer.id}</span>
+            {hoverInfo.elevationM !== null ? (
+              <span className="hover-readout__elev">
+                {Math.round(hoverInfo.elevationM).toLocaleString()} m
+              </span>
             ) : null}
           </div>
         ) : null}
